@@ -1,9 +1,13 @@
-const fs=require('fs'),path=require('path');
-const file=path.join(__dirname,'dist','index.html');
-let html=fs.readFileSync(file,'utf8');
-const before=`function openNewCampaign(){showModal('Nova campanha',\`<div class="field"><label>Nome</label><input id="newCampName" placeholder="Nome da campanha"></div><div class="field"><label>Descrição</label><textarea id="newCampDesc" rows="3" placeholder="Opcional"></textarea></div><button id="createCamp" class="btn primary" style="width:100%">Criar campanha</button>\`);$('#createCamp').onclick=async()=>{const name=$('#newCampName').value.trim();if(!name)return toast('Digite um nome.');const {data,error}=await sb.from('campaigns').insert({name,description:$('#newCampDesc').value.trim()||null,owner_id:user.id}).select().single();if(error)return toast(error.message);closeModal();await openCampaign(data.id)}}`;
-const after=`function openNewCampaign(){showModal('Nova campanha',\`<div class="field"><label>Nome</label><input id="newCampName" placeholder="Nome da campanha"></div><div class="field"><label>Descrição</label><textarea id="newCampDesc" rows="3" placeholder="Opcional"></textarea></div><button id="createCamp" class="btn primary" style="width:100%">Criar campanha</button>\`);$('#createCamp').onclick=async()=>{const name=$('#newCampName').value.trim(),description=$('#newCampDesc').value.trim();if(!name)return toast('Digite um nome.');const btn=$('#createCamp');btn.disabled=true;btn.textContent='Criando...';const {data,error}=await sb.rpc('create_campaign',{p_name:name,p_description:description||null});if(error){btn.disabled=false;btn.textContent='Criar campanha';return toast(error.message||'Não foi possível criar a campanha.')}closeModal();await openCampaign(data)}}`;
-if(!html.includes(before))throw new Error('Trecho de criação de campanha não encontrado no build.');
-html=html.replace(before,after);
-fs.writeFileSync(file,html);
-console.log('Correção de criação de campanha aplicada.');
+// Run after all classic sheet extensions have been assembled. The template
+// keeps controls and scripts inert until the campaign has been verified.
+const fs = require('node:fs');
+const file = 'dist/sheet.html';
+const html = fs.readFileSync(file,'utf8');
+const version = process.env.QUIMERA_RELEASE || '34';
+fs.cpSync('novo','dist/novo',{recursive:true});
+if (!html.includes('<body>') || !html.includes('</body>')) throw Error('Estrutura da ficha mudou');
+fs.writeFileSync(file,html.replace('<body>', '<body><template id="classic-sheet">')
+  .replace('</body>',`</template>
+    <div id="loading" role="status" style="padding:30px;text-align:center">Abrindo ficha…</div>
+    <script src="/novo/rules.js?v=${version}"></script>
+    <script src="/novo/route.js?v=${version}"></script></body>`));

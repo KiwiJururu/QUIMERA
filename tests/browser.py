@@ -1,0 +1,108 @@
+"""Run after npm run build. Uses only local files and an in-memory Supabase stub."""
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+from urllib.parse import urlparse
+from shutil import which
+
+dist = Path(__file__).resolve().parents[1] / "dist"
+stub = """
+(()=>{window.writes=[];
+const campaigns=[{id:'a',name:'Antiga',initiative:[]},
+ {id:'b',name:'Atual',system_version:'novo',initiative:[]},
+ {id:'x',name:'Futura',system_version:'unknown'}];
+const oldSheet={attrs:{FOR:-1,CON:2},resources:{pv:0},char:{notes:'manter',level:1}};
+const player={id:'old',campaign_id:'a',kind:'player',owner_user_id:'u',name:'Lia',updated_at:'v1',sheet:oldSheet};
+const fake={
+ auth:{onAuthStateChange(){},getSession:async()=>({data:{session:{access_token:'fixture',user:{id:'u',user_metadata:{display_name:'Ana'}}}}})},
+ channel(){return {on(){return this},subscribe(){return this}}},removeChannel(){},
+ rpc(name,args){writes.push([name,args]);return Promise.resolve({data:name==='create_campaign'?'a':'b'})},
+ from(table){
+   const filters={};let single=false,change;
+   return {select(){return this},eq(k,v){filters[k]=v;return this},in(){return this},order(){return this},
+     single(){single=true;return this},maybeSingle(){return this.single()},
+     update(payload){change=payload;return this},insert(payload){change=payload;return this},
+     then(ok,bad){
+       const novo={...player,id:'new',campaign_id:'b',sheet:QuimeraSystems.create('Lia','Ana','Humano','Médio')};
+       const characters=[player,novo,{...player,id:'mixed',campaign_id:'b'},{...player,id:'unknown',campaign_id:'x'}];
+       const tables={campaigns,characters,campaign_members:campaigns.map(c=>({user_id:'u',campaign_id:c.id,role:'player'})),folders:[]};
+       let rows=tables[table].filter(row=>Object.entries(filters).every(([k,v])=>k==='is_archived'||row[k]===v));
+       if(!filters.id)rows=rows.filter(r=>!['mixed','unknown'].includes(r.id));
+       if(change){writes.push([table,change,filters]);rows=[{...rows[0],...change,id:filters.id||'created',updated_at:'v2'}]}
+       const data=window.simulateConflict&&change?null:(single?rows[0]:rows);
+       return Promise.resolve({data:structuredClone(data)}).then(ok,bad);
+     }};
+ }
+};
+window.supabase={createClient:()=>fake};})();
+"""
+def serve(route):
+    url = urlparse(route.request.url)
+    if url.hostname == 'cdn.jsdelivr.net':
+        return route.fulfill(body=stub, content_type='application/javascript')
+    if url.hostname != 'local.test':
+        return route.abort()
+    path = {'/':'index.html','/ficha':'sheet.html'}.get(url.path,url.path.lstrip('/'))
+    if not (dist/path).is_file():
+        return route.fulfill(status=404)
+    route.fulfill(path=dist/path)
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=which('chromium'),args=['--no-sandbox'])
+    page = browser.new_page(viewport={'width':360,'height':800})
+    page.set_default_timeout(3500)
+    page.route('**/*',serve)
+    errors=[]
+    page.on('pageerror',lambda e: errors.append(str(e)))
+    page.on('console',lambda m: print(m.text[:170]) if m.type=='error' else None)
+    def visit(path):
+        page.goto('http://local.test'+path)
+        page.wait_for_timeout(350)
+        if errors: raise AssertionError(errors)
+    def writes():
+        return page.evaluate('window.writes')
+    visit('/ficha?id=old&system=novo')
+    page.locator('#attrs input').first.wait_for()
+    assert page.evaluate('s.resources.pv')==0
+    page.locator('[data-tab="pericias"]').first.click()
+    page.wait_for_timeout(650)
+    assert writes()==[] and page.evaluate('localStorage.getItem("quimera:old")') is None
+    for key in ['mixed','unknown']:
+        visit('/ficha?id='+key)
+        assert page.get_by_text('Tentar novamente').is_visible() and writes()==[]
+    visit('/ficha?id=new&system=classic')
+    assert page.locator('#attrs').count()==0 and writes()==[]
+    assert page.evaluate('document.documentElement.scrollWidth')<=360
+    page.get_by_role('button',name='Reduzir Vida').click()
+    page.wait_for_timeout(700)
+    assert len(writes())==1 and writes()[0][1]['sheet']['resources']['pv']==7
+    assert writes()[0][2]=={'id':'new','campaign_id':'b','updated_at':'v1'}
+    page.get_by_text('Atributos',exact=True).click()
+    page.get_by_role('button',name='Aumentar Destreza').click()
+    page.evaluate('window.simulateConflict=true')
+    page.wait_for_timeout(750)
+    assert page.get_by_text('Conflito',exact=True).is_visible()
+    visit('/')
+    page.locator('#newCampaignBtn').click()
+    assert page.locator('[value="classic"]').is_checked()
+    page.locator('#newCampName').fill('Campanha')
+    page.locator('[value="novo"]').check()
+    page.locator('#createCamp').click()
+    page.locator('#newPlayerChar').wait_for()
+    assert writes()[0][0]=='create_novo_campaign'
+    assert 'PS' in page.locator('.bars').first.inner_text()
+    page.locator('#newPlayerChar').click()
+    page.locator('#origin').select_option(label='Espírito')
+    page.locator('#charName').fill('Teste')
+    page.route('**/ficha?id=created',lambda route: route.fulfill(status=204))
+    page.locator('#saveChar').click()
+    assert 'EXI' in writes()[-1][1]['sheet']['attrs']
+    visit('/')
+    page.locator('#newCampaignBtn').click()
+    page.locator('#newCampName').fill('Campanha clássica')
+    page.locator('#createCamp').click()
+    page.locator('#newPlayerChar').wait_for()
+    assert writes()[0][0]=='create_campaign'
+    assert 'CA' in page.locator('.bars').first.inner_text()
+    assert not errors,errors
+    print('Browser OK')
+    browser.close()

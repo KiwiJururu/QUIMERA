@@ -18,7 +18,16 @@ button,input,textarea,select{font:inherit}button{cursor:pointer}.hidden{display:
 .modal{position:fixed;inset:0;background:rgba(25,18,29,.56);display:grid;place-items:center;padding:15px;z-index:100}.modal-box{width:min(560px,100%);max-height:90vh;overflow:auto;background:var(--cream);border-radius:18px;padding:18px;box-shadow:0 22px 60px rgba(0,0,0,.3)}.modal-head{display:flex;justify-content:space-between;align-items:center;gap:10px}.modal-head h2{margin:0;color:var(--purple)}.close{background:none;border:0;font-size:24px;color:var(--muted)}.toast{position:fixed;right:18px;bottom:18px;background:#2f2733;color:white;padding:11px 14px;border-radius:11px;box-shadow:var(--shadow);z-index:130;opacity:0;transform:translateY(10px);pointer-events:none;transition:.2s}.toast.show{opacity:1;transform:none}.invite{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:18px;font-weight:950;letter-spacing:.08em;color:var(--purple)}.search{width:min(330px,100%);border:1px solid var(--line);border-radius:11px;padding:9px;background:rgba(255,255,255,.55)}
 @media(max-width:760px){.app{padding:8px}.topbar{top:5px;border-radius:14px}.subtitle{display:none}.split{grid-template-columns:1fr}.sidebar{position:static}.actions .user-label{display:none}.entity-grid{grid-template-columns:1fr}.panel{padding:13px}.bars{grid-template-columns:repeat(3,1fr)}}
 </style>
-</head>
+<script src="/novo/rules.js"></script>
+<style>
+.systems{border:none;padding:0;margin:14px 0;min-width:0}
+.systems legend{font-weight:800;font-size:14px}
+.systems label{display:flex;gap:12px;align-items:center;padding:12px;border:1px solid #cfc4df;border-radius:14px;margin-top:8px;font-weight:800;cursor:pointer}
+.systems label:has(:checked){background:#eee6fc;border-color:#583b8c;color:#49316c}
+.systems input{width:19px;height:19px;accent-color:#583b8c;flex-shrink:0}
+.systems small{display:block;font-weight:500;margin-top:3px}
+.modal-box{max-height:90vh;max-height:90dvh;overflow-y:auto}
+</style></head>
 <body>
 <div id="authView" class="app auth-wrap hidden">
   <div class="auth">
@@ -53,22 +62,103 @@ $('#loginTab').onclick=()=>setAuthMode('login');$('#signupTab').onclick=()=>setA
 $('#authSubmit').onclick=async()=>{const email=$('#email').value.trim(),password=$('#password').value,name=$('#displayName').value.trim();if(!email||!password)return authMessage('Preencha e-mail e senha.','bad');$('#authSubmit').disabled=true;authMessage('Conectando...');try{if(authMode==='signup'){const {data,error}=await sb.auth.signUp({email,password,options:{data:{display_name:name||email.split('@')[0]},emailRedirectTo:location.origin}});if(error)throw error;if(!data.session){authMessage('Conta criada. Confira seu e-mail para confirmar o cadastro e depois volte aqui.','good')}else authMessage('Conta criada!','good')}else{const {error}=await sb.auth.signInWithPassword({email,password});if(error)throw error}}catch(e){authMessage(e.message||'Não foi possível entrar.','bad')}finally{$('#authSubmit').disabled=false}};
 $('#password').addEventListener('keydown',e=>{if(e.key==='Enter')$('#authSubmit').click()});
 $('#signOutBtn').onclick=()=>sb.auth.signOut();$('#homeBtn').onclick=()=>{history.pushState({},'',location.pathname);openHome()};window.onpopstate=route;
-function showAuth(){if(channel){sb.removeChannel(channel);channel=null}$('#authView').classList.remove('hidden');$('#mainView').classList.add('hidden')}
+function showAuth(){routeNumber++;currentCampaign=null;clearTimeout(refreshTimer);if(channel){sb.removeChannel(channel);channel=null}$('#authView').classList.remove('hidden');$('#mainView').classList.add('hidden')}
 function showMain(){$('#authView').classList.add('hidden');$('#mainView').classList.remove('hidden');$('#userLabel').textContent=user?.user_metadata?.display_name||user?.email||''}
-async function loadCampaigns(){const {data:m,error}=await sb.from('campaign_members').select('campaign_id,role').eq('user_id',user.id);if(error)throw error;memberships=m||[];const ids=memberships.map(x=>x.campaign_id);campaigns=[];if(ids.length){const {data,error}=await sb.from('campaigns').select('*').in('id',ids).order('updated_at',{ascending:false});if(error)throw error;campaigns=data||[]}}
+async function loadCampaigns(){const active=routeNumber;const {data:m,error}=await sb.from('campaign_members').select('campaign_id,role').eq('user_id',user.id);if(error)throw error;if(active!==routeNumber)return;memberships=m||[];const ids=memberships.map(x=>x.campaign_id);campaigns=[];if(ids.length){const {data,error}=await sb.from('campaigns').select('*').in('id',ids).order('updated_at',{ascending:false});if(error)throw error;if(active!==routeNumber)return;campaigns=data||[]}}
 function roleFor(id){return memberships.find(x=>x.campaign_id===id)?.role||null}
-async function openHome(){if(channel){sb.removeChannel(channel);channel=null}currentCampaign=null;currentRole=null;$('#homeBtn').classList.add('hidden');$('#crumb').textContent='Campanhas';await loadCampaigns();renderHome()}
-function renderHome(){const cards=campaigns.map(c=>`<article class="card"><div class="meta"><span class="badge">${roleFor(c.id)==='master'?'Mestre':'Jogador'}</span></div><h3>${esc(c.name)}</h3><div class="muted">${esc(c.description||'Sem descrição')}</div><div class="card-footer"><span class="muted">${new Date(c.updated_at).toLocaleDateString('pt-BR')}</span><button class="btn primary small" data-open-campaign="${c.id}">Abrir</button></div></article>`).join('');$('#content').innerHTML=`<section class="panel"><div class="panel-head"><div><h2>Minhas campanhas</h2><div class="muted">Escolha uma campanha ou entre em uma nova com um código.</div></div><div class="actions"><button id="joinBtn" class="btn">Entrar com código</button><button id="newCampaignBtn" class="btn primary">+ Nova campanha</button></div></div><div class="grid campaign-grid" style="margin-top:14px">${cards||'<div class="empty">Nenhuma campanha ainda.</div>'}</div></section>`;document.querySelectorAll('[data-open-campaign]').forEach(b=>b.onclick=()=>openCampaign(b.dataset.openCampaign));$('#newCampaignBtn').onclick=openNewCampaign;$('#joinBtn').onclick=openJoinCampaign}
-function openNewCampaign(){showModal('Nova campanha',`<div class="field"><label>Nome</label><input id="newCampName" placeholder="Nome da campanha"></div><div class="field"><label>Descrição</label><textarea id="newCampDesc" rows="3" placeholder="Opcional"></textarea></div><button id="createCamp" class="btn primary" style="width:100%">Criar campanha</button>`);$('#createCamp').onclick=async()=>{const name=$('#newCampName').value.trim();if(!name)return toast('Digite um nome.');const {data,error}=await sb.from('campaigns').insert({name,description:$('#newCampDesc').value.trim()||null,owner_id:user.id}).select().single();if(error)return toast(error.message);closeModal();await openCampaign(data.id)}}
+let routeNumber=0;
+async function openHome(){const request=++routeNumber;clearTimeout(refreshTimer);closeModal();if(channel){sb.removeChannel(channel);channel=null}currentCampaign=null;currentRole=null;$('#homeBtn').classList.add('hidden');$('#crumb').textContent='Campanhas';await loadCampaigns();if(request===routeNumber)renderHome()}
+function renderHome(){const cards=campaigns.map(c=>`<article class="card"><div class="meta"><span class="badge">${roleFor(c.id)==='master'?'Mestre':'Jogador'}</span>${systemBadge(c)}</div><h3>${esc(c.name)}</h3><div class="muted">${esc(c.description||'Sem descrição')}</div><div class="card-footer"><span class="muted">${new Date(c.updated_at).toLocaleDateString('pt-BR')}</span><button class="btn primary small" data-open-campaign="${c.id}">Abrir</button></div></article>`).join('');$('#content').innerHTML=`<section class="panel"><div class="panel-head"><div><h2>Minhas campanhas</h2><div class="muted">Escolha uma campanha ou entre em uma nova com um código.</div></div><div class="actions"><button id="joinBtn" class="btn">Entrar com código</button><button id="newCampaignBtn" class="btn primary">+ Nova campanha</button></div></div><div class="grid campaign-grid" style="margin-top:14px">${cards||'<div class="empty">Nenhuma campanha ainda.</div>'}</div></section>`;document.querySelectorAll('[data-open-campaign]').forEach(b=>b.onclick=()=>openCampaign(b.dataset.openCampaign));$('#newCampaignBtn').onclick=openNewCampaign;$('#joinBtn').onclick=openJoinCampaign}
+function systemBadge(c){
+  const name = c.system_version === 'novo' ? 'Novo Quimera' :
+    (c.system_version ?? 'classic') === 'classic' ? 'Quimera Clássico' : 'Versão desconhecida';
+  return `<span class="badge">${name}</span>`;
+}
+function openNewCampaign(){
+  showModal('Nova campanha',`
+    <div class="field"><label for="newCampName">Nome</label>
+      <input id="newCampName" maxlength="120" placeholder="Nome da campanha"></div>
+    <div class="field"><label for="newCampDesc">Descrição</label>
+      <textarea id="newCampDesc" rows="2" placeholder="Opcional"></textarea></div>
+    <fieldset class="systems"><legend>Sistema da campanha</legend>
+      <label><input type="radio" name="sys" value="classic" checked>
+        <span>Quimera Clássico<small>Ficha e regras tradicionais.</small></span></label>
+      <label><input type="radio" name="sys" value="novo">
+        <span>Novo Quimera · prévia<small>Origens, portes e novos cálculos de recursos.</small></span></label>
+    </fieldset>
+    <p class="muted">A escolha vale para toda a mesa e não poderá ser alterada.</p>
+    <button id="createCamp" class="btn primary" style="width:100%">Criar campanha</button>`);
+  const button = $('#createCamp');
+  button.onclick = async ()=>{
+    const name = $('#newCampName').value.trim();
+    if(!name) return toast('Digite um nome.');
+    const args = {p_name:name,p_description:$('#newCampDesc').value.trim()||null};
+    const novo = $('.systems input:checked').value === 'novo';
+    button.disabled = $('.systems').disabled = true;
+    button.textContent = 'Criando…';
+    try {
+      const {data,error} = novo ? await sb.rpc('create_novo_campaign',args) : await sb.rpc('create_campaign',args);
+      if(error || !data) throw error || Error('Não foi possível confirmar a criação.');
+      if(!button.isConnected) return;
+      closeModal();
+      await openCampaign(data);
+    } catch(error) {
+      button.disabled = false;
+      button.textContent = 'Criar campanha';
+      if(button.isConnected) $('.systems').disabled = false;
+      toast(error.code === 'PGRST202' && novo ? 'Novo Quimera ainda não foi ativado neste banco.' : error.message);
+    }
+  };
+}
+function newOriginFields(){
+  const options = list => Object.keys(list).map(key=>`<option>${key}</option>`).join('');
+  return `<div class="field"><label for="origin">Origem</label>
+      <select id="origin">${options(QuimeraSystems.origins)}</select>
+      <small id="originHint" class="muted"></small></div>
+    <div class="field"><label for="size">Porte</label><select id="size">${options(QuimeraSystems.sizes)}</select></div>
+    <div class="field" id="baseField"><label for="base">Base biológica</label>
+      <select id="base"><option>Terrestre</option><option>Extraterrestre</option></select></div>
+    <div class="field" id="bonusField"><label for="vigor">Vigor de Outro Mundo (+1)</label>
+      <select id="vigor"><option>CON</option><option>FOR</option><option>DES</option></select></div>
+    <div class="field" id="traitField"><label for="trait">Traços e limitações</label>
+      <textarea id="trait" rows="2"></textarea></div>`;
+}
+function bindOrigin(){
+  $('#size').value = 'Médio';
+  $('#origin').onchange = ()=>{
+    const origin = $('#origin').value;
+    $('#originHint').textContent = QuimeraSystems.origins[origin];
+    $('#baseField').classList.toggle('hidden',origin !== 'Experimento');
+    $('#bonusField').classList.toggle('hidden',origin !== 'Neohumano');
+    $('#traitField').classList.toggle('hidden',!['Experimento','Encarnado'].includes(origin));
+  };
+  $('#origin').onchange();
+}
+function novoBars(sheet){
+  const {level,max,current} = QuimeraSystems.stats(sheet);
+  return `<div class="bars"><div class="mini-stat"><b>${level}</b>NP</div>${
+    ['pv','ps','pd'].map(k=>`<div class="mini-stat"><b>${current[k]??'—'}/${max[k]}</b>${k.toUpperCase()}</div>`).join('')
+  }</div>`;
+}
+
 function openJoinCampaign(){showModal('Entrar em campanha',`<div class="field"><label>Código de convite</label><input id="joinCode" maxlength="12" style="text-transform:uppercase" placeholder="AB12CD34"></div><button id="joinCamp" class="btn primary" style="width:100%">Entrar</button>`);$('#joinCamp').onclick=async()=>{const code=$('#joinCode').value.trim();if(!code)return;const {data,error}=await sb.rpc('join_campaign_by_code',{code});if(error)return toast(error.message);closeModal();await openCampaign(data)}}
-async function openCampaign(id,push=true){await loadCampaigns();currentCampaign=campaigns.find(c=>c.id===id);currentRole=roleFor(id);if(!currentCampaign){toast('Campanha não encontrada.');return openHome()}if(push)history.pushState({},'',`?campaign=${encodeURIComponent(id)}`);$('#homeBtn').classList.remove('hidden');$('#crumb').textContent=currentCampaign.name;activeTab=currentRole==='master'?'session':'players';await loadCampaignData();subscribeCampaign();renderCampaign()}
-async function loadCampaignData(){if(!currentCampaign)return;const [c,f]=await Promise.all([sb.from('characters').select('*').eq('campaign_id',currentCampaign.id).eq('is_archived',false).order('updated_at',{ascending:false}),currentRole==='master'?sb.from('folders').select('*').eq('campaign_id',currentCampaign.id).order('sort_order').order('name'):Promise.resolve({data:[],error:null})]);if(c.error)throw c.error;if(f.error)throw f.error;chars=c.data||[];folders=f.data||[]}
+async function openCampaign(id,push=true){const request=++routeNumber;clearTimeout(refreshTimer);closeModal();currentCampaign=null;chars=[];folders=[];$("#content").textContent="Carregando campanha…";try{await loadCampaigns();if(request!==routeNumber)return;currentCampaign=campaigns.find(c=>c.id===id);currentRole=roleFor(id);if(!currentCampaign){toast('Campanha não encontrada.');return openHome()}QuimeraSystems.version(currentCampaign);if(push)history.pushState({},'',`?campaign=${encodeURIComponent(id)}`);$('#homeBtn').classList.remove('hidden');$('#crumb').textContent=currentCampaign.name;activeTab=currentRole==='master'?'session':'players';await loadCampaignData();if(request!==routeNumber)return;subscribeCampaign();renderCampaign()
+  }catch(err){
+    if(request!==routeNumber)return;
+    currentCampaign=null;
+    $('#content').innerHTML='<p>Não foi possível abrir a campanha.</p><button class="btn" id="retry">Tentar novamente</button>';
+    $('#retry').onclick=()=>openCampaign(id,false);
+    $('#homeBtn').classList.remove('hidden');
+    toast(err.message);
+  }
+}
+async function loadCampaignData(){if(!currentCampaign)return;const request=routeNumber;const [c,f]=await Promise.all([sb.from('characters').select('*').eq('campaign_id',currentCampaign.id).eq('is_archived',false).order('updated_at',{ascending:false}),currentRole==='master'?sb.from('folders').select('*').eq('campaign_id',currentCampaign.id).order('sort_order').order('name'):Promise.resolve({data:[],error:null})]);if(request!==routeNumber)return;if(c.error)throw c.error;if(f.error)throw f.error;for(const row of c.data||[])QuimeraSystems.resolve(currentCampaign,row);chars=c.data||[];folders=f.data||[]}
 function subscribeCampaign(){if(channel)sb.removeChannel(channel);channel=sb.channel('campaign-'+currentCampaign.id).on('postgres_changes',{event:'*',schema:'public',table:'characters',filter:`campaign_id=eq.${currentCampaign.id}`},scheduleRefresh).on('postgres_changes',{event:'*',schema:'public',table:'folders',filter:`campaign_id=eq.${currentCampaign.id}`},scheduleRefresh).subscribe()}
-function scheduleRefresh(){clearTimeout(refreshTimer);refreshTimer=setTimeout(async()=>{await loadCampaignData();renderCampaignBody()},150)}
+function scheduleRefresh(){const request=routeNumber;clearTimeout(refreshTimer);refreshTimer=setTimeout(async()=>{try{await loadCampaignData();if(request===routeNumber)renderCampaignBody()}catch(e){toast(e.message)}},150)}
 function summary(ch){const s=ch.sheet||{},a=s.attrs||{},L=Number(s.char?.level??ch.level??1),m={pv:Math.max(0,(Number(a.CON)||0)*3+L),ps:Math.max(0,(Number(a.ESP)||0)+(Number(a.INT)||0)+L),pd:Math.max(0,(Number(a.CON)||0)+(Number(a.ESP)||0)+L)};const r=s.resources||{};return{level:L,pv:r.pv??m.pv,pvMax:m.pv,ps:r.ps??m.ps,psMax:m.ps,pd:r.pd??m.pd,pdMax:m.pd,def:(Number(a.DES)||0)+(Number(a.PER)||0)+(Number(a.CON)||0)+(Number(s.char?.armor)||0)}}
-function renderCampaign(){const master=currentRole==='master';$('#content').innerHTML=`<section class="panel"><div class="panel-head"><div><div class="meta"><span class="badge">${master?'Mestre':'Jogador'}</span>${master?'<span class="badge live">tempo real</span>':''}</div><h2 style="margin-top:7px">${esc(currentCampaign.name)}</h2><div class="muted">${esc(currentCampaign.description||'')}</div></div>${master?`<div style="text-align:right"><div class="muted">Código de convite</div><div class="invite">${esc(currentCampaign.invite_code)}</div><button id="copyInvite" class="btn small">Copiar código</button></div>`:''}</div><div class="tabs" id="campaignTabs">${master?'<button class="tab" data-tab="session">Sessão</button><button class="tab" data-tab="players">Jogadores</button><button class="tab" data-tab="npcs">NPCs</button><button class="tab" data-tab="monsters">Monstros</button>':'<button class="tab" data-tab="players">Meus personagens</button>'}</div><div id="campaignBody"></div></section>`;if(master)$('#copyInvite').onclick=async()=>{await navigator.clipboard.writeText(currentCampaign.invite_code);toast('Código copiado.')};document.querySelectorAll('#campaignTabs .tab').forEach(t=>t.onclick=()=>{activeTab=t.dataset.tab;renderCampaignBody()});renderCampaignBody()}
+function renderCampaign(){const master=currentRole==='master';$('#content').innerHTML=`<section class="panel"><div class="panel-head"><div><div class="meta"><span class="badge">${master?'Mestre':'Jogador'}</span>${systemBadge(currentCampaign)}${master?'<span class="badge live">tempo real</span>':''}</div><h2 style="margin-top:7px">${esc(currentCampaign.name)}</h2><div class="muted">${esc(currentCampaign.description||'')}</div></div>${master?`<div style="text-align:right"><div class="muted">Código de convite</div><div class="invite">${esc(currentCampaign.invite_code)}</div><button id="copyInvite" class="btn small">Copiar código</button></div>`:''}</div><div class="tabs" id="campaignTabs">${master?'<button class="tab" data-tab="session">Sessão</button><button class="tab" data-tab="players">Jogadores</button><button class="tab" data-tab="npcs">NPCs</button><button class="tab" data-tab="monsters">Monstros</button>':'<button class="tab" data-tab="players">Meus personagens</button>'}</div><div id="campaignBody"></div></section>`;if(master)$('#copyInvite').onclick=async()=>{await navigator.clipboard.writeText(currentCampaign.invite_code);toast('Código copiado.')};document.querySelectorAll('#campaignTabs .tab').forEach(t=>t.onclick=()=>{activeTab=t.dataset.tab;renderCampaignBody()});renderCampaignBody()}
 function renderCampaignBody(){if(!currentCampaign)return;document.querySelectorAll('#campaignTabs .tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===activeTab));if(activeTab==='session')renderSession();else if(activeTab==='players')renderPlayers();else if(activeTab==='npcs')renderLibrary('npc');else renderLibrary('monster')}
-function entityCard(ch,{master=false,kind=ch.kind,showMove=false}={}){const s=summary(ch),folderOpts=folders.filter(f=>f.kind===kind||f.kind==='mixed').map(f=>`<option value="${f.id}" ${ch.folder_id===f.id?'selected':''}>${esc(f.name)}</option>`).join('');return `<article class="entity ${kind}" draggable="${master&&kind!=='player'}" data-char-id="${ch.id}"><div class="meta"><span class="badge">${kind==='player'?'Jogador':kind==='npc'?'NPC':'Monstro'}</span>${ch.is_in_scene?'<span class="badge live">Em cena</span>':''}</div><h3>${esc(ch.name)}</h3><div class="muted">${kind==='player'?esc(ch.player_name||ch.sheet?.char?.player||'Jogador não informado'):`NV ${s.level}`}</div><div class="bars"><div class="mini-stat"><b>${s.level}</b>NV</div><div class="mini-stat"><b>${s.pv}/${s.pvMax}</b>PV</div><div class="mini-stat"><b>${s.def}</b>DEF</div></div><div class="entity-actions"><button class="btn primary small" data-open-sheet="${ch.id}">Abrir ficha</button>${master&&kind!=='player'?`<button class="btn small" data-scene="${ch.id}">${ch.is_in_scene?'Tirar da cena':'Pôr em cena'}</button><button class="btn small" data-dup="${ch.id}">Duplicar</button>${showMove?`<select data-move="${ch.id}"><option value="">Sem pasta</option>${folderOpts}</select>`:''}`:''}</div></article>`}
+function entityCard(ch,{master=false,kind=ch.kind,showMove=false}={}){const novo=QuimeraSystems.resolve(currentCampaign,ch)==="novo",s=novo?{level:ch.level}:summary(ch),folderOpts=folders.filter(f=>f.kind===kind||f.kind==='mixed').map(f=>`<option value="${f.id}" ${ch.folder_id===f.id?'selected':''}>${esc(f.name)}</option>`).join('');return `<article class="entity ${kind}" draggable="${master&&kind!=='player'}" data-char-id="${ch.id}"><div class="meta"><span class="badge">${kind==='player'?'Jogador':kind==='npc'?'NPC':'Monstro'}</span>${ch.is_in_scene?'<span class="badge live">Em cena</span>':''}</div><h3>${esc(ch.name)}</h3><div class="muted">${kind==='player'?esc(ch.player_name||ch.sheet?.char?.player||'Jogador não informado'):`NV ${s.level}`}</div>${novo?novoBars(ch.sheet):`<div class="bars"><div class="mini-stat"><b>${s.level}</b>NV</div><div class="mini-stat"><b>${s.pv}/${s.pvMax}</b>PV</div><div class="mini-stat"><b>${s.def}</b>DEF</div></div>`}<div class="entity-actions"><button class="btn primary small" data-open-sheet="${ch.id}">Abrir ficha</button>${master&&kind!=='player'?`<button class="btn small" data-scene="${ch.id}">${ch.is_in_scene?'Tirar da cena':'Pôr em cena'}</button><button class="btn small" data-dup="${ch.id}">Duplicar</button>${showMove?`<select data-move="${ch.id}"><option value="">Sem pasta</option>${folderOpts}</select>`:''}`:''}</div></article>`}
 function bindEntityActions(){document.querySelectorAll('[data-open-sheet]').forEach(b=>b.onclick=()=>location.href=`/ficha?id=${encodeURIComponent(b.dataset.openSheet)}`);document.querySelectorAll('[data-scene]').forEach(b=>b.onclick=async()=>{const ch=chars.find(x=>x.id===b.dataset.scene);await sb.from('characters').update({is_in_scene:!ch.is_in_scene}).eq('id',ch.id)});document.querySelectorAll('[data-dup]').forEach(b=>b.onclick=()=>duplicateCharacter(b.dataset.dup));document.querySelectorAll('[data-move]').forEach(s=>s.onchange=()=>sb.from('characters').update({folder_id:s.value||null}).eq('id',s.dataset.move));document.querySelectorAll('.entity[draggable="true"]').forEach(el=>{el.ondragstart=e=>{el.classList.add('dragging');e.dataTransfer.setData('text/plain',el.dataset.charId)};el.ondragend=()=>el.classList.remove('dragging')})}
 function renderPlayers(){const own=currentRole==='master'?chars.filter(c=>c.kind==='player'):chars.filter(c=>c.kind==='player'&&c.owner_user_id===user.id);$('#campaignBody').innerHTML=`<div class="panel-head"><div><h3 style="margin:0">${currentRole==='master'?'Personagens dos jogadores':'Seus personagens'}</h3><div class="muted">Clique para abrir a ficha completa. Alterações aparecem em tempo real.</div></div>${currentRole==='master'?'':`<button id="newPlayerChar" class="btn primary">+ Novo personagem</button>`}</div><div class="entity-grid" style="margin-top:12px">${own.map(c=>entityCard(c,{master:currentRole==='master'})).join('')||'<div class="empty">Nenhum personagem nesta campanha.</div>'}</div>`;bindEntityActions();if($('#newPlayerChar'))$('#newPlayerChar').onclick=()=>createCharacter('player')}
 function renderSession(){const list=[...chars.filter(c=>c.kind==='player'),...chars.filter(c=>c.kind!=='player'&&c.is_in_scene)];$('#campaignBody').innerHTML=`<div class="panel-head"><div><h3 style="margin:0">Sessão ao vivo</h3><div class="muted">Jogadores aparecem sempre. NPCs e monstros aparecem quando marcados como “Em cena”.</div></div></div><div class="scene-grid" style="margin-top:12px">${list.map(c=>entityCard(c,{master:true})).join('')||'<div class="empty">Nada em cena.</div>'}</div>`;bindEntityActions()}
@@ -77,8 +167,52 @@ function renderLibrary(kind){const title=kind==='npc'?'NPCs':'Monstros',filtered
 function bindFolderDrops(kind){document.querySelectorAll('[data-folder-drop]').forEach(el=>{el.ondragover=e=>{e.preventDefault();el.classList.add('drop')};el.ondragleave=()=>el.classList.remove('drop');el.ondrop=async e=>{e.preventDefault();el.classList.remove('drop');const id=e.dataTransfer.getData('text/plain'),ch=chars.find(x=>x.id===id);if(!ch||ch.kind!==kind)return;await sb.from('characters').update({folder_id:el.dataset.folderDrop||null}).eq('id',id)}})}
 function createFolder(kind,parentId){const parentOptions=folders.filter(f=>f.kind===kind||f.kind==='mixed').map(f=>`<option value="${f.id}" ${parentId===f.id?'selected':''}>${esc(f.name)}</option>`).join('');showModal('Nova pasta',`<div class="field"><label>Nome</label><input id="folderName" placeholder="Ex.: NPCs da Cidade Baixa"></div><div class="field"><label>Dentro de</label><select id="folderParent"><option value="">Raiz</option>${parentOptions}</select></div><button id="saveFolder" class="btn primary" style="width:100%">Criar pasta</button>`);$('#saveFolder').onclick=async()=>{const name=$('#folderName').value.trim();if(!name)return;const {error}=await sb.from('folders').insert({campaign_id:currentCampaign.id,parent_id:$('#folderParent').value||null,name,kind});if(error)return toast(error.message);closeModal();toast('Pasta criada.')}}
 function defaultSheet(name='',player=''){return{char:{name,player,concept:'',level:1,armor:0,pa:0,pressure:0,inventory:'',notes:'',luckNumber:'',otherResources:''},attrs:{CON:0,FOR:0,DES:0,INT:0,PER:0,CAR:0,ESP:0},resources:{pv:null,ps:null,pd:null},skills:{},modifiers:[],advantages:{},luckSources:{},advPayments:{},creation:{enabled:false,pa:0},bonds:[]}}
-function createCharacter(kind){const isPlayer=kind==='player',label=isPlayer?'Personagem':kind==='npc'?'NPC':'Monstro',folderOpts=folders.filter(f=>f.kind===kind||f.kind==='mixed').map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join('');showModal(`Novo ${label}`,`<div class="field"><label>Nome</label><input id="charName" placeholder="Nome"></div>${isPlayer?`<div class="field"><label>Jogador</label><input id="playerName" value="${esc(user.user_metadata?.display_name||'')}" placeholder="Nome do jogador"></div>`:`<div class="field"><label>Pasta</label><select id="charFolder"><option value="">Sem pasta</option>${folderOpts}</select></div>`}<button id="saveChar" class="btn primary" style="width:100%">Criar e abrir ficha</button>`);$('#saveChar').onclick=async()=>{const name=$('#charName').value.trim();if(!name)return toast('Digite um nome.');const player=isPlayer?$('#playerName').value.trim():'';const payload={campaign_id:currentCampaign.id,owner_user_id:isPlayer?user.id:null,folder_id:isPlayer?null:($('#charFolder').value||null),kind,name,player_name:player||null,level:1,sheet:defaultSheet(name,player),created_by:user.id};const {data,error}=await sb.from('characters').insert(payload).select().single();if(error)return toast(error.message);closeModal();location.href=`/ficha?id=${encodeURIComponent(data.id)}`}}
-async function duplicateCharacter(id){const ch=chars.find(x=>x.id===id);if(!ch)return;const copy={campaign_id:ch.campaign_id,owner_user_id:null,folder_id:ch.folder_id,kind:ch.kind,name:ch.name+' (cópia)',player_name:null,level:ch.level,sheet:ch.sheet,created_by:user.id,is_in_scene:false};const {error}=await sb.from('characters').insert(copy);if(error)toast(error.message);else toast('Cópia criada.')}
+function createCharacter(kind){
+  const selected=currentCampaign;
+  const novo=QuimeraSystems.version(selected)==='novo';
+  const isPlayer=kind==='player', label=isPlayer?'Personagem':kind==='npc'?'NPC':'Monstro';
+  const folderOpts=folders.filter(f=>f.kind===kind||f.kind==='mixed')
+    .map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join('');
+  showModal(`Novo ${label}`,`
+    <div class="field"><label for="charName">Nome</label>
+      <input id="charName" maxlength="160" placeholder="Nome"></div>
+    ${isPlayer?`<div class="field"><label for="playerName">Jogador</label>
+      <input id="playerName" value="${esc(user.user_metadata?.display_name||'')}" placeholder="Nome do jogador"></div>`:
+      `<div class="field"><label for="charFolder">Pasta</label>
+      <select id="charFolder"><option value="">Sem pasta</option>${folderOpts}</select></div>`}
+    ${novo?newOriginFields():''}
+    <button id="saveChar" class="btn primary" style="width:100%">Criar e abrir ficha</button>`);
+  if(novo) bindOrigin();
+  const btn=$('#saveChar');
+  btn.onclick=async()=>{
+    if(btn.disabled || currentCampaign?.id!==selected.id)return;
+    const name=$('#charName').value.trim();
+    if(!name)return toast('Digite um nome.');
+    const player=isPlayer?$('#playerName').value.trim():'';
+    const sheet=novo?QuimeraSystems.create(name,player,$('#origin').value,$('#size').value,
+      $('#base').value==='Extraterrestre',$('#vigor').value,
+      $('#traitField').classList.contains('hidden')?'':$('#trait').value):defaultSheet(name,player);
+    const payload={campaign_id:selected.id,owner_user_id:isPlayer?user.id:null,
+      folder_id:isPlayer?null:($('#charFolder').value||null),kind,name,
+      player_name:player||null,level:1,sheet,created_by:user.id};
+    btn.disabled=true;
+    try {
+      const {data,error}=await sb.from('characters').insert(payload).select().single();
+      if(error)throw error;
+      if(!btn.isConnected||currentCampaign?.id!==selected.id)return;
+      closeModal();
+      location.href=`/ficha?id=${encodeURIComponent(data.id)}`;
+    } catch(error){
+      btn.disabled=false;
+      toast(error.message);
+    }
+  };
+}
+async function duplicateCharacter(id){const ch=chars.find(x=>x.id===id);if(!ch)return;const copy={campaign_id:ch.campaign_id,owner_user_id:null,folder_id:ch.folder_id,kind:ch.kind,name:ch.name+' (cópia)',player_name:null,level:ch.level,sheet:ch.sheet,created_by:user.id,is_in_scene:false};if(QuimeraSystems.resolve(currentCampaign,ch)==='novo'){
+    copy.sheet=structuredClone(ch.sheet);
+    copy.sheet.char.name=copy.name;
+  }
+  const {error}=await sb.from('characters').insert(copy);if(error)toast(error.message);else toast('Cópia criada.')}
 async function route(){if(!session)return;const id=new URLSearchParams(location.search).get('campaign');if(id)await openCampaign(id,false);else await openHome()}
 sb.auth.onAuthStateChange(async(_event,newSession)=>{session=newSession;user=newSession?.user||null;if(!session){showAuth();return}showMain();await route()});
 (async()=>{const {data}=await sb.auth.getSession();session=data.session;user=session?.user||null;if(!session)showAuth();else{showMain();await route()}})();

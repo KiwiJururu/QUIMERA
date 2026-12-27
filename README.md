@@ -46,3 +46,23 @@ A criação de conta usa a Edge Function `friend-signup`, que cria internamente 
 ## CI
 
 O workflow em `.github/workflows/ci.yml` executa `npm run build`. O build falha se alguma feature crítica desaparecer, algum runtime final não compilar ou regras matemáticas essenciais regressarem.
+
+## Novo Quimera · prévia
+
+A escolha do sistema fica na campanha. Campanhas sem versão continuam
+clássicas. A prévia inclui criação com origem e porte, recursos, atributos,
+teste puro, evolução básica e notas. As demais regras ainda estão em desenvolvimento.
+Não há conversão entre versões. Não use a prévia em campanhas reais.
+
+O build da interface não modifica o banco. Antes de experimentar em um
+ambiente de homologação, confira as migrações anteriores e aplique nele
+a migração 20261227000100_campaign_system.sql. Ela cria a coluna opcional,
+a função create_novo_campaign e as verificações de compatibilidade.
+Sem essa função o botão de criação da nova versão informa a indisponibilidade.
+O fluxo clássico continua usando create_campaign.
+
+- npm run build executa os testes clássicos e os de regras e versões.
+- python tests/browser.py usa Playwright e Chromium depois do build.
+  Os dados são fictícios e as chamadas de rede são interceptadas.
+- Antes de publicar, valide a migração, os papéis de mestre e jogador e
+  a sincronização entre duas sessões em um Supabase de teste isolado.

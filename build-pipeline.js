@@ -1,10 +1,9 @@
 const {spawnSync}=require('child_process');
 const path=require('path');
 
-const release=String(process.env.QUIMERA_RELEASE||'33');
+const release=String(process.env.QUIMERA_RELEASE||'34');
 const stages=[
   ['Base','build.js'],
-  ['Campanhas','campaign-fix.js'],
   ['Painel e ficha online','postbuild.js'],
   ['Progressão e edição livre','afterfix.js'],
   ['PA de criação','creation-fix.js'],
@@ -20,7 +19,9 @@ const stages=[
   ['Navegação contextual','navigation-fix.js'],
   ['Slots e preços de vantagens','advantage-rules-fix.js'],
   ['Perícias nível 0','skill-zero-fix.js'],
-  ['Testes de regressão','selftest.js']
+  ['Versões de campanha','campaign-fix.js'],
+  ['Testes de regressão','selftest.js'],
+  ['Novo Quimera','tests/systems.js']
 ];
 
 console.log(`\n=== Quimera release v${release} ===`);
