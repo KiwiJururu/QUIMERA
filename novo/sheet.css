@@ -49,3 +49,15 @@ input[type=checkbox]{width:20px;height:20px;margin:0;vertical-align:middle;accen
 .unlocked{background:#e2f3ea;color:#235748;padding:8px;border-radius:10px}
 #perks summary{padding:13px 0;border-top:1px solid var(--line)}
 @media(max-width:610px){nav{display:grid;grid-template-columns:repeat(6,1fr)}nav button{grid-column:span 2}}
+#workshop{scroll-margin-top:115px}
+#workshop label,.discounts label{font-size:14px}
+.discounts label,#gift{display:flex;align-items:center;gap:8px;min-height:44px}
+#gift[hidden],#rounding[hidden]{display:none}
+#math{padding:12px;background:#f0eaf7;border-radius:12px;margin:8px 0}
+#learn{margin-bottom:8px}
+#powerNotice:not(:empty){background:#e2f3ea;color:#235748;padding:10px;border-radius:10px}
+@media(max-width:720px){
+ nav{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:1px}
+ nav button{grid-column:span 3;font-size:12px;padding:0;min-width:0}
+ nav button:nth-child(n+5){grid-column:span 4}
+}

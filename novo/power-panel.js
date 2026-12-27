@@ -1,0 +1,209 @@
+function powerPanel({root,esc,options,rules,tests,get,changed,locked}){
+  const P=powerRules(rules,tests),$=selector=>root.querySelector(selector);
+  let notice='';
+  const pools=s=>[['live','Jogo · '+s.char.pa+' PA'],['creation','Criação · '+s.creation.extra+' PA extras']];
+  const choices=(obj,suffix)=>Object.entries(obj).map(([name,n])=>[name,name+' · '+n+suffix]);
+  const field=(name,label,value)=>`<label>${label}<input name="${name}" type="number" min="0" max="9999" step="1" value="${esc(value)}"></label>`;
+  const area=(name,label,value)=>`<label>${label}<textarea rows="2" name="${name}">${esc(value)}</textarea></label>`;
+  function editor(s){
+    const {index,p}=s.powerDraft,first=!P.list(s).length;
+    return `<section id="workshop"><h2>${index<0?'Nova habilidade':'Evoluir habilidade'}</h2>
+      <p>O rascunho é salvo sem gastar PA.</p>
+      <form id="powerEdit">
+        <label>Nome<input required maxlength="100" name="name" value="${esc(p.name)}"></label>
+        <label>Natureza<input name="nature" value="${esc(p.nature)}" placeholder="Fogo, gravidade, mutação…"></label>
+        ${area('description','Efeito, execução e limites',p.description)}
+        <div class="pair"><label>Patamar<select name="tier">${options(choices(P.bases,' PA'),p.tier)}</select></label>
+          <label>Escala<select name="scale">${options(choices(P.scales,'×'),p.scale)}</select></label></div>
+        <div class="pair">${field('simple','Extras simples (+1)',p.simple)}${field('tactical','Extras táticos (+2)',p.tactical)}</div>
+        <details><summary>Consultar escalas</summary><p>Pessoal · corpo a corpo ou 3 a 9 m. Grupo · 3 × 3 m ou 2 a 3 alvos. Amplo · 9 × 9 m ou alcance longo. Massivo · 30 × 30 m. Colossal · 90 × 90 m.</p></details>
+        <div class="discounts">${Object.entries(P.discounts).map(([k,v])=>`<label><input type="checkbox" name="mods" value="${k}" ${p.mods.includes(k)?'checked':''}> ${k} (−${v})</label>`).join('')}</div>
+        ${area('pact','Condições, pacto e consequências',p.pact)}
+        ${area('mark','Marca de instabilidade',p.mark)}
+        ${P.spiritual(s)?area('inverse','Efeito da reversão',p.inverse):''}
+        <div class="pair">${field('actions','Ações por uso',p.actions)}${field('pd','Custo por uso',p.pd)}</div>
+        <label>Recurso de ativação<select name="resource">${options([['pd','Desgaste (PD)'],['pv','Vida (PV)']],p.resource)}</select></label>
+        ${first?`<label id="gift"><input type="checkbox" name="free" ${p.free?'checked':''}> Primeiro poder na criação · base gratuita até Forte</label>`:''}
+        <label>Reserva<select name="pool">${options(pools(s),p.pool)}</select></label>
+        <div id="math" aria-live="polite"></div>
+        <label id="rounding">Arredondamento combinado<select name="round">${options([['','Decidir com o mestre'],['down','Para baixo'],['up','Para cima']],p.round)}</select></label>
+        <button class="primary" id="learn">Confirmar</button>
+        <button type="button" data-op="cancel">Descartar rascunho</button>
+      </form></section>`;
+  }
+  function preview(){
+    const s=get(),{p,index}=s.powerDraft;
+    const q=P.quote(s,p,index);
+    if($('#gift'))$('#gift').hidden=!q.eligible;
+    $('#rounding').hidden=Number.isInteger(q.raw);
+    $('#math').textContent=`Base ${q.base} + ${q.extra} − ${q.discount}. Mínimo ${q.base/2}. ${q.subtotal} × ${q.scale} = ${q.raw} PA.${q.credit?' Crédito de '+q.credit+' PA.':''}`;
+    $('#learn').disabled=q.total==null;
+    $('#learn').textContent=q.total==null?'Defina o arredondamento':`${index<0?'Aprender':'Evoluir'} · ${q.due} PA`;
+  }
+  function chiPanel(s,d){
+    const c=P.chi(s);
+    return `<section><h2>Chi · ${c.n} cargas</h2>
+      <p>Limiar ${c.threshold} · ${d.current.pd??'—'} PD restantes</p>
+      <p>${c.effect}</p>${c.risk?`<p class="effect">${c.risk}</p>`:''}
+      ${c.n>=3?'<p class="effect">Aura exposta. Sem furtividade.</p>':''}
+      <div class="dice"><button data-op="charge">+1 carga · 1 PD</button>
+        ${P.potential(s)?`<button data-op="full">Máximo Potencial · ${d.actions} PD</button>`:''}
+        ${c.n?'<button data-op="fire">Disparar</button><button data-op="clear">Dissipar</button>':''}</div>
+      ${c.n?`<p>Quebra de concentração · Compostura ou Postura CD ${10+c.n}. ${c.over?'Falha acima do limiar causa autoexplosão pelo dano base, ignorando RD, e Caído. Resolva com o mestre.':'Se falhar, dissipe as cargas.'}</p>
+      <p>Sustente com 1 ação por turno ou dissipe as cargas. Ao encerrar carregando, reações com rolagem sofrem Revés e Bloquear vale metade.</p>`:''}
+      <details><summary>Espiralar golpe</summary>
+        <p>Até três acúmulos. Cada um custa 1 PD.</p>
+        <form id="spiral">${['Perfurante','Dispersão','Trajetória'].map((name,i)=>`<label>${name}<select name="s${i}">${options([0,1,2,3].map(n=>[n,n]),0)}</select></label>`).join('')}
+        <output id="spiralInfo"></output><button class="primary" disabled id="imbue">Imbuir golpe</button></form>
+      </details></section>`;
+  }
+  function html(d){
+    const s=get(),powers=P.list(s),limit=P.limit(s);
+    return `<section><h2>${P.spiritual(s)?'Poderes':'Linhagem'} · ${powers.length}/${limit}</h2>
+      <p>${P.spiritual(s)?'Técnicas espirituais':'Modificações corporais'} · NP ${s.char.level}</p>
+      ${powers.length>limit?`<p class="effect">${powers.length-limit} acima do limite natural. Confira as marcas de instabilidade.</p>`:''}
+      ${!s.powerDraft?'<button data-op="new" class="primary">Criar habilidade</button>':''}
+      <output id="powerNotice" aria-live="polite">${esc(notice)}</output></section>
+      ${s.powerDraft?editor(s):''}
+      ${powers.map((p,i)=>`<section><h2>${esc(p.name)}</h2>
+        <p>${esc(p.tier)} · ${esc(p.scale)} · ${p.total} PA · ${p.actions} ações</p>
+        <p>${esc(p.nature)} · ${esc(p.description)}</p>
+        <p>${esc(p.mods.join(' · '))}</p>
+        ${p.pact?`<p>Pacto e limites · ${esc(p.pact)}</p>`:''}
+        ${p.mark?`<p class="${i>=limit?'effect':''}">Marca ${i>=limit?'ativa':'registrada'} · ${esc(p.mark)}</p>`:''}
+        <div class="dice"><button data-op="use" data-i="${i}">Usar · ${p.pd} ${esc(p.resource.toUpperCase())}</button>
+        ${!s.powerDraft?`<button data-op="edit" data-i="${i}">Editar ou evoluir</button>`:''}</div>
+        ${P.spiritual(s)?`<details><summary>Reversão de Espiral ${p.reversed?'· dominada':''}</summary>
+          <p>${esc(p.inverse||'Combine as propriedades invertidas com o mestre.')}</p>
+          ${!p.reversed?`<select aria-label="Pagamento da reversão" id="reverse${i}">${options(pools(s),'live')}</select>
+          <button data-op="reverse" data-i="${i}">Dominar · 6 PA</button>`:''}</details>`:''}
+        <details><summary>Histórico de PA</summary>${p.history.map(h=>`<p>${h.reversal?'Reversão':'Habilidade'} · ${h.paid} PA de ${h.pool==='live'?'jogo':'criação'}</p>`).join('')}</details>
+      </section>`).join('')}
+      ${P.spiritual(s)?chiPanel(s,d):''}
+      <section><h2>Habilidade suprema</h2><p>Uma por personagem. Ativação custa 1 Ponto de Roteiro. Combine alterações com o mestre.</p>
+      ${area('supreme','Nome, efeito e condições',s.supreme||'')}
+      <div class="row">Pontos de Roteiro
+        <div class="counter"><button data-op="less" aria-label="Retirar ponto" ${!s.story?'disabled':''}>−</button>
+        <b>${s.story||0}</b><button data-op="more" aria-label="Adicionar ponto">+</button></div></div>
+      <button data-op="supreme" class="primary" ${!s.story||!s.supreme?.trim()?'disabled':''}>Ativar suprema · 1 ponto</button></section>`;
+  }
+  function bind(){
+    const s=get();
+    const form=$('#powerEdit');
+    function feedback(msg){
+      notice=msg;
+      $('#powerNotice').textContent=msg;
+    }
+    function finish(msg){
+      notice=msg;
+      changed();
+      $('#powerNotice').scrollIntoView({block:'center'});
+    }
+    if(form){
+      preview();
+      form.oninput=()=>{
+        if(locked())return;
+        const f=new FormData(form),p=s.powerDraft.p;
+        for(const key of ['name','nature','description','tier','scale','pact','mark','inverse','pool','resource','round'])
+          p[key]=f.get(key)??'';
+        for(const key of ['simple','tactical','pd','actions'])p[key]=Number(f.get(key));
+        p.mods=f.getAll('mods');
+        p.free=f.has('free');
+        changed(false);
+        try{preview()}catch(err){$('#math').textContent=err.message;$('#learn').disabled=true}
+      };
+      form.onsubmit=e=>{
+        e.preventDefault();
+        if(locked()||!s.powerDraft)return;
+        const {p,index}=s.powerDraft;
+        try{
+          const q=P.quote(s,p,index);
+          if(!confirm(`Confirmar ${p.name} por ${q.due} PA?${q.eligible&&p.free?' O benefício inicial será consumido.':''}`))return;
+          P.learn(s,p,index);
+          finish(`${p.name} · ${q.due} PA gastos.`);
+        }catch(err){alert(err.message)}
+      };
+    }
+    const spiral=$('#spiral');
+    if(spiral){
+      const calculate=()=>P.spiral(s,...[0,1,2].map(i=>Number(spiral.elements['s'+i].value)));
+      spiral.onchange=()=>{
+        try{
+          const {text,cost}=calculate();
+          $('#spiralInfo').textContent=text;
+          $('#imbue').textContent=`Imbuir · ${cost} PD`;
+          $('#imbue').disabled=false;
+        }catch(err){$('#imbue').disabled=true;$('#spiralInfo').textContent=err.message}
+      };
+      spiral.onsubmit=e=>{
+        e.preventDefault();
+        if(locked())return;
+        try{
+          const {cost,text}=calculate();
+          if(!confirm(`Gastar ${cost} PD para este golpe?`))return;
+          P.spend(s,cost);
+          finish('Espiral · '+text);
+        }catch(err){alert(err.message)}
+      };
+    }
+    $('[name="supreme"]').oninput=e=>{
+      if(!locked()){
+        s.supreme=e.target.value;
+        $('[data-op=supreme]').disabled=!s.story||!s.supreme.trim();
+        changed(false);
+      }
+    };
+    $('main').onclick=e=>{
+      const button=e.target.closest('[data-op]');
+      if(!button||locked()||!button.isConnected)return;
+      const {op,i}=button.dataset,index=Number(i),item=P.list(s)[index];
+      try{
+        if(op==='more'||op==='less'){
+          s.story=Math.max(0,(s.story||0)+(op==='more'?1:-1));
+          changed();
+          $('[data-op=more]').focus({preventScroll:true});
+          return;
+        }
+        if(op==='supreme'&&s.story>0&&s.supreme?.trim()&&confirm('Gastar 1 Ponto de Roteiro para ativar a suprema?')){
+          s.story--;
+          finish('Suprema ativada. Resolva os efeitos com o mestre.');
+          return;
+        }
+        if(op==='new'||op==='edit'){
+          if(s.powerDraft)return;
+          s.powerDraft={index:item?index:-1,p:item?structuredClone(item):{
+            name:'',nature:'',description:'',simple:0,tactical:0,tier:'Padrão',scale:'Pessoal',
+            mods:[],actions:1,pd:1,resource:'pd',round:'',pool:'live',mark:'',free:false
+          }};
+          feedback('');changed();$('#workshop').scrollIntoView({block:'start'});return;
+        }
+        if(op==='cancel'&&confirm('Descartar este rascunho sem alterar habilidades ou PA?')){
+          delete s.powerDraft;finish('Rascunho descartado.');
+        }
+        if(op==='reverse'&&confirm('Dominar a reversão por 6 PA?')){
+          P.reverse(s,index,$('#reverse'+i).value);
+          finish('Reversão dominada · '+item.name);
+        }
+        if(op==='use'){
+          if(item.pd&&!confirm(`Usar ${item.name} por ${item.pd} ${item.resource.toUpperCase()}?`))return;
+          P.spend(s,item.pd,item.resource);
+          finish(`${item.name} · ${item.actions} ações. Aplique os efeitos na mesa.`);
+        }
+        if(op==='charge'||op==='full'){
+          const full=op==='full',amount=full?rules.stats(s).actions:1;
+          const next=P.chi(s,(s.chi||0)+amount*(full?2:1));
+          if(!confirm(`Gastar ${amount} PD? ${next.effect}. ${next.risk}`))return;
+          P.charge(s,full);
+          finish(next.auto?next.effect+' · '+next.risk:`${next.n} cargas acumuladas.`);
+        }
+        if(op==='fire'||op==='clear'){
+          const c=P.chi(s);
+          if(!confirm(`${op==='fire'?'Disparar':'Dissipar'} ${c.n} cargas?`))return;
+          s.chi=0;
+          finish(op==='fire'?c.effect+' '+c.risk:'Cargas dissipadas.');
+        }
+      }catch(err){alert(err.message)}
+    };
+  }
+  return {html,bind};
+}

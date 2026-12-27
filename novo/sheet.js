@@ -24,7 +24,7 @@ function openNovoSheet({character,campaign},client) {
       <header><a href="${esc(back)}">‹ ${esc(campaign.name)}</a>
         <button id="sync" aria-live="polite">Salvo</button></header>
       <section id="identity"></section><div id="message" role="status"></div>
-      <nav aria-label="Ficha">${['Resumo','Testes','Atributos','Vantagens','Laços','Notas'].map(label=>
+      <nav aria-label="Ficha">${['Resumo','Testes','Atributos','Vantagens','Poderes','Laços','Notas'].map(label=>
         `<button data-tab="${label}">${label}</button>`).join('')}</nav>
       <main></main>
       <footer>Novo Quimera · prévia de criação e recursos</footer>
@@ -486,17 +486,19 @@ function openNovoSheet({character,campaign},client) {
       }
     });
   }
+  const powers=powerPanel({root,esc,options,rules,tests:T,get:()=>sheet,changed,locked:()=>conflict});
   function render(){
     const d=rules.stats(sheet),c=sheet.char;
     $('#identity').innerHTML=`<small>NOVO QUIMERA　 /　 NP ${d.level}</small>
       <h1>${esc(c.name)}</h1><div>${esc(c.origin)} · ${esc(c.size)}${c.player?' · '+esc(c.player):''}</div>`;
     root.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
-    $('main').innerHTML=tab==='Laços'?bondsPanel():tab==='Vantagens'?perks(d):tab==='Resumo'?overview(d):tab==='Testes'?testPanel(d):tab==='Atributos'?attributes(d):
+    $('main').innerHTML=tab==='Poderes'?powers.html(d):tab==='Laços'?bondsPanel():tab==='Vantagens'?perks(d):tab==='Resumo'?overview(d):tab==='Testes'?testPanel(d):tab==='Atributos'?attributes(d):
       `<section><label>Nome do personagem<input maxlength="160" id="name" value="${esc(c.name)}"></label>
         <label>Notas da campanha<textarea rows="10" id="notes">${esc(c.notes)}</textarea></label></section>`;
     $('main').onclick=null;
     if(tab==='Testes')bindTests(d);
     if(tab==='Vantagens')bindPerks();
+    if(tab==='Poderes')powers.bind();
     if(tab==='Laços')bindBonds();
     if(tab==='Resumo')bindOverview();
     if(tab==='Notas'){

@@ -28,7 +28,7 @@ async function openSheet() {
   const version = QuimeraSystems.resolve(campaign,character);
   sheetContext = {character,campaign,session};
   if (version === 'novo') {
-    await Promise.all([loadScript('/novo/catalog.js'),loadScript('/novo/advantages.js'),loadScript('/novo/tests.js'),loadScript('/novo/sheet.js')]);
+    await Promise.all([loadScript('/novo/catalog.js'),loadScript('/novo/advantages.js'),loadScript('/novo/tests.js'),loadScript('/novo/powers.js'),loadScript('/novo/power-panel.js'),loadScript('/novo/sheet.js')]);
     return openNovoSheet(sheetContext,db);
   }
   const fragment = document.querySelector('#classic-sheet').content;
