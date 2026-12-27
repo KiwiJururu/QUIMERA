@@ -1,0 +1,11 @@
+.turns{background:var(--cream,#fffaf2);border:1px solid #cabedd;border-radius:16px;margin:0 0 18px;padding:12px;color:#382954;overflow-wrap:anywhere}
+.turns summary{cursor:pointer;font-size:15px;font-weight:800;min-height:44px}
+.turns summary span{float:right;font-size:12px;padding:3px 6px;background:#ede6fa;border-radius:8px}
+.turns summary strong{display:block;font-size:18px;margin:6px 0}
+.turns p,.turns small{display:block;font-size:13px;margin:4px 0;color:#604e72}
+.turn-person,.turn-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;padding:6px;border-top:1px solid #ded4e5}
+.turn-person>div{flex:1;min-width:80px}
+.turn-person.playing{background:#ede6fa;border-radius:12px}
+.turns button.btn{min-height:44px;padding:7px 10px}
+.turn-actions:empty{display:none}
+@media(max-width:430px){.turns summary span{float:none;display:inline-block}.turns{padding:9px}.turn-person{padding:6px 0}}

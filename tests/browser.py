@@ -23,8 +23,10 @@ const fake={
      update(payload){change=payload;return this},insert(payload){change=payload;return this},
      then(ok,bad){
        const novo={...player,id:'new',campaign_id:'b',sheet:QuimeraSystems.create('Lia','Ana','Humano','Médio')};
-       const characters=[player,novo,{...player,id:'mixed',campaign_id:'b'},{...player,id:'unknown',campaign_id:'x'}];
-       const tables={campaigns,characters,campaign_members:campaigns.map(c=>({user_id:'u',campaign_id:c.id,role:'player'})),folders:[]};
+       const characters=[player,novo,
+         {...novo,id:'npc1',kind:'npc',name:'Otto',is_in_scene:true},
+         {...novo,id:'npc2',kind:'npc',name:'Oculto',is_in_scene:false},{...player,id:'mixed',campaign_id:'b'},{...player,id:'unknown',campaign_id:'x'}];
+       const tables={campaigns,characters,campaign_members:campaigns.map(c=>({user_id:'u',campaign_id:c.id,role:location.search.includes('gm=1')?'master':'player'})),folders:[]};
        let rows=tables[table].filter(row=>Object.entries(filters).every(([k,v])=>k==='is_archived'||row[k]===v));
        if(!filters.id)rows=rows.filter(r=>!['mixed','unknown'].includes(r.id));
        if(change){writes.push([table,change,filters]);rows=[{...rows[0],...change,campaign_id:filters.campaign_id||change.campaign_id,id:filters.id||'created',updated_at:'v'+(writes.length+1)}]}
@@ -103,6 +105,25 @@ with sync_playwright() as pw:
     page.locator('#newPlayerChar').wait_for()
     assert writes()[0][0]=='create_campaign'
     assert 'CA' in page.locator('.bars').first.inner_text()
+    visit('/?campaign=b&gm=1')
+    assert page.locator('.turn-person').count()==2
+    page.locator('[data-turn=pick]').first.click()
+    page.locator('[data-turn=pick]').click()
+    assert writes()==[]
+    visit('/?campaign=b&gm=1')
+    assert page.locator('.playing b').inner_text()=='Otto'
+    page.locator('[data-turn=end]').click()
+    page.locator('[data-turn=next]').click()
+    assert 'Rodada 2' in page.locator('.turns summary').inner_text()
+    page.locator('[data-turn=undo]').click()
+    assert 'Rodada 1' in page.locator('.turns summary').inner_text()
+    assert writes()==[]
+    visit('/?campaign=b&tab=session')
+    page.locator('#newPlayerChar').wait_for()
+    assert page.locator('.turns,#initiativePanel').count()==0
+    visit('/?campaign=a&gm=1')
+    page.locator('#initiativePanel').wait_for()
+    assert page.locator('.turns').count()==0
     assert not errors,errors
     print('Browser OK')
     browser.close()
