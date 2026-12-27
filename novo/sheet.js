@@ -24,7 +24,7 @@ function openNovoSheet({character,campaign},client) {
       <header><a href="${esc(back)}">‹ ${esc(campaign.name)}</a>
         <button id="sync" aria-live="polite">Salvo</button></header>
       <section id="identity"></section><div id="message" role="status"></div>
-      <nav aria-label="Ficha">${['Resumo','Testes','Atributos','Notas'].map(label=>
+      <nav aria-label="Ficha">${['Resumo','Testes','Atributos','Vantagens','Laços','Notas'].map(label=>
         `<button data-tab="${label}">${label}</button>`).join('')}</nav>
       <main></main>
       <footer>Novo Quimera · prévia de criação e recursos</footer>
@@ -365,16 +365,139 @@ function openNovoSheet({character,campaign},client) {
       }
     };
   }
+  const V=advantageRules(NovoCatalog,rules);
+  let tree='ALL', filter='', onlyMine=false, fund='live', luckSource='';
+  function perks(d){
+    const keys=Object.keys(d.a);
+    const available=keys.filter(k=>V.free(sheet,k)>0);
+    if(!available.includes(luckSource))luckSource=available[0]||'';
+    const hasNumber=V.owned(sheet).some(x=>x.id==='Mão de Vaca/Deixo pra Próxima');
+    return `<section><h2>Maestrias</h2>
+      <p>${V.owned(sheet).length} de ${d.slots} espaços ocupados. Toque no atributo para consultar os marcos.</p>
+      ${keys.map(k=>`<details><summary>${rules.attributes[k][0]} · ${d.a[k]}　${V.free(sheet,k)} livres</summary>
+        ${NovoCatalog.masteries[k].map(m=>`<p class="${d.a[k]>=m.level?'unlocked':''}">
+          <b>${d.a[k]>=m.level?'✓':'Nível'} ${m.level} · ${esc(m.name)}</b><br>${esc(m.text)}</p>`).join('')}
+        </details>`).join('')}
+    </section>
+    <section><h2>Vantagens</h2>
+      <p>A primeira de cada grupo usa um espaço. Cada outra no mesmo grupo também custa 4 PA. Sorte aceita qualquer espaço livre.</p>
+      ${'EXI' in d.a?'<p>Existência ainda não tem grupos próprios no PDF.</p>':''}
+      <label>Grupo por atributo<select id="tree">${options([['ALL','Todos'],...keys.map(k=>[k,rules.attributes[k][0]]),['SORTE','Sorte']],tree)}</select></label>
+      <div class="pair"><label>Reserva<select id="fund">${options([['live','Jogo · '+sheet.char.pa+' PA'],['creation','Criação · '+sheet.creation.extra+' PA']],fund)}</select></label>
+      <label>Espaço de Sorte<select id="source">${options(available.length?available.map(k=>[k,k+' · '+V.free(sheet,k)]):[['','Sem espaço']],luckSource)}</select></label></div>
+      ${hasNumber?`<label>Número da Sorte<select id="lucky">${options([['','Não guardado'],...Array.from({length:18},(_,i)=>[i+2,i+2])],sheet.luckyNumber??'')}</select></label>`:''}
+      <input type="search" id="perkSearch" aria-label="Buscar vantagens" placeholder="Nome, grupo, tipo ou efeito" value="${esc(filter)}">
+      <label><input type="checkbox" id="mine" ${onlyMine?'checked':''}> Apenas adquiridas</label>
+      <p>Marque manualmente os usos por cena. A mesa aplica os efeitos descritos.</p>
+      ${V.owned(sheet).some(x=>x.used)?'<button id="sceneReset">Renovar usos por cena</button>':''}
+      <div id="perks"></div></section>`;
+  }
+  function drawPerks(){
+    let count=0;
+    const html=NovoCatalog.catalog.map(g=>{
+      if((tree!=='ALL'&&tree!==g.key)||(g.key!=='SORTE'&&!(g.key in sheet.attrs)))return '';
+      const cards=V.entries.map((item,i)=>{
+        if(item.group!==g.name)return '';
+        const receipt=V.owned(sheet).find(p=>p.id===item.id);
+        if(onlyMine&&!receipt)return '';
+        if(!normalized([item.group,item.name,item.text,item.type].join(' ')).includes(normalized(filter)))return '';
+        count++;
+        const source=g.key==='SORTE'?luckSource:g.key;
+        const cost=V.price(sheet,item);
+        const blocked=!source||V.free(sheet,source)<1?'Sem espaço':T.balance(sheet,fund)<cost?'PA insuficiente':'';
+        return `<div class="skill"><strong>${esc(item.name)}</strong> <small>${item.type||'Tipo não informado'}</small>
+          <p>${esc(item.text)}</p>
+          ${receipt&&/vez por cena/i.test(item.text)?`<button data-scene-use="${i}" aria-pressed="${!!receipt.used}">${receipt.used?'Usada nesta cena':'Marcar uso'}</button>`:''}
+          ${receipt?`<button data-undo="${i}">Desfazer · ${receipt.source} · ${receipt.cost} PA</button>`:
+          `<button data-perk="${i}" ${blocked?'disabled':''}>${blocked||'Adquirir'} · ${cost} PA</button>`}</div>`;
+      }).join('');
+      if(!cards)return '';
+      const n=V.owned(sheet).filter(p=>p.group===g.name).length;
+      return `<details data-group="${esc(g.name)}" ${filter||onlyMine?'open':''}><summary>${g.key} · ${esc(g.name)} (${n}/3)</summary>${cards}</details>`;
+    }).join('');
+    $('#perks').innerHTML=`<p>${count} vantagens encontradas</p>`+html;
+  }
+  function bindPerks(){
+    drawPerks();
+    $('#perkSearch').oninput=e=>{filter=e.target.value;drawPerks()};
+    $('#mine').onchange=e=>{onlyMine=e.target.checked;drawPerks()};
+    $('#tree').onchange=e=>{tree=e.target.value;drawPerks()};
+    $('#source').onchange=e=>{luckSource=e.target.value;drawPerks()};
+    $('#fund').onchange=e=>{fund=e.target.value;drawPerks()};
+    if($('#lucky'))$('#lucky').onchange=e=>{
+      if(conflict)return;
+      sheet.luckyNumber=Number(e.target.value)||null;changed(false);
+    };
+    if($('#sceneReset'))$('#sceneReset').onclick=()=>{
+      if(conflict||!confirm('Renovar os usos de vantagens desta ficha?'))return;
+      V.owned(sheet).forEach(x=>delete x.used);
+      changed();
+    };
+    $('#perks').onclick=e=>{
+      if(conflict)return;
+      const b=e.target.closest('button');
+      if(!b||b.disabled)return;
+      const {perk,undo,sceneUse}=b.dataset;
+      if(sceneUse!=null){
+        const receipt=V.owned(sheet).find(x=>x.id===V.entries[sceneUse].id);
+        receipt.used=!receipt.used;
+        b.setAttribute('aria-pressed',receipt.used);
+        b.textContent=receipt.used?'Usada nesta cena':'Marcar uso';
+        changed();return;
+      }
+      const item=V.entries[perk??undo],source=item.key==='SORTE'?luckSource:item.key;
+      if(!confirm(undo!=null?`Desfazer ${item.name} e devolver a compra à origem?`:
+        `Adquirir ${item.name} com 1 espaço de ${source} e ${V.price(sheet,item)} PA?`))return;
+      try{
+        if(undo!=null)V.undo(sheet,item.id);
+        else V.purchase(sheet,item.id,source,fund);
+      }catch(err){alert(err.message);return}
+      changed();
+      const group=Array.from(root.querySelectorAll('[data-group]')).find(el=>el.dataset.group===item.group);
+      if(group)group.open=true;
+    };
+  }
+  function bondsPanel(){
+    return `<section><h2>Laços</h2><p>Registre os valores combinados com o mestre. Em testes conjuntos, cada ajudante que tirar 11 ou mais soma 1 + Laço com o líder. Confira a regra de Ódio antes de somar.</p>
+      ${(sheet.bonds||[]).map((bond,i)=>`<div class="skill" data-bond="${i}">
+        <label>Personagem<input data-field="name" value="${esc(bond.name)}"></label>
+        <div class="pair"><label>Laço<select data-field="type">${options([['Amizade','Amizade'],['Ódio','Ódio']],bond.type)}</select></label>
+        <label>Valor<input data-field="value" type="number" value="${esc(bond.value)}"></label></div>
+        <label>História do vínculo<textarea data-field="notes" rows="2">${esc(bond.notes)}</textarea></label>
+        <button data-drop="${i}">Excluir laço</button></div>`).join('')}
+      <button id="newBond" class="primary">Adicionar laço</button></section>`;
+  }
+  function bindBonds(){
+    $('#newBond').onclick=()=>{
+      if(conflict)return;
+      sheet.bonds=[...(sheet.bonds||[]),{name:'',type:'Amizade',value:'',notes:''}];
+      changed();
+      root.querySelector('[data-bond="'+(sheet.bonds.length-1)+'"] input').focus();
+    };
+    root.querySelectorAll('[data-field]').forEach(el=>el.oninput=()=>{
+      if(conflict)return;
+      const bond=sheet.bonds[el.closest('[data-bond]').dataset.bond];
+      bond[el.dataset.field]=el.type==='number'&&el.value!==''?Number(el.value):el.value;
+      changed(false);
+    });
+    root.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>{
+      if(!conflict&&confirm('Excluir este laço da ficha?')){
+        sheet.bonds.splice(Number(b.dataset.drop),1);changed();
+      }
+    });
+  }
   function render(){
     const d=rules.stats(sheet),c=sheet.char;
     $('#identity').innerHTML=`<small>NOVO QUIMERA　 /　 NP ${d.level}</small>
       <h1>${esc(c.name)}</h1><div>${esc(c.origin)} · ${esc(c.size)}${c.player?' · '+esc(c.player):''}</div>`;
     root.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
-    $('main').innerHTML=tab==='Resumo'?overview(d):tab==='Testes'?testPanel(d):tab==='Atributos'?attributes(d):
+    $('main').innerHTML=tab==='Laços'?bondsPanel():tab==='Vantagens'?perks(d):tab==='Resumo'?overview(d):tab==='Testes'?testPanel(d):tab==='Atributos'?attributes(d):
       `<section><label>Nome do personagem<input maxlength="160" id="name" value="${esc(c.name)}"></label>
         <label>Notas da campanha<textarea rows="10" id="notes">${esc(c.notes)}</textarea></label></section>`;
     $('main').onclick=null;
     if(tab==='Testes')bindTests(d);
+    if(tab==='Vantagens')bindPerks();
+    if(tab==='Laços')bindBonds();
     if(tab==='Resumo')bindOverview();
     if(tab==='Notas'){
       $('#notes').oninput=e=>{c.notes=e.target.value;changed(false)};
@@ -414,7 +537,12 @@ function openNovoSheet({character,campaign},client) {
     }
     if(key){
       if(key==='pa') sheet.char.pa+=Number(delta);
-      else if(key in d.a)sheet.attrs[key]+=Number(delta);
+      else if(key in d.a){
+        if(rules.mastery(d.a[key]+Number(delta))<V.spent(sheet,key)){
+          alert('Esse marco sustenta uma vantagem. Desfaça a compra antes de reduzir o atributo.');return;
+        }
+        sheet.attrs[key]+=Number(delta);
+      }
       else if(key in labels)rules.adjust(sheet,key,d.current[key]+Number(delta));
       else if(['round','scars','pressure'].includes(key))sheet[key]=(sheet[key]??(key==='round'?1:0))+Number(delta);
       changed();
