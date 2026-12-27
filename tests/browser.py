@@ -120,10 +120,34 @@ with sync_playwright() as pw:
     assert writes()==[]
     visit('/?campaign=b&tab=session')
     page.locator('#newPlayerChar').wait_for()
-    assert page.locator('.turns,#initiativePanel').count()==0
+    assert page.locator('.turns,#initiativePanel,[data-quick],#awardPlayers').count()==0
     visit('/?campaign=a&gm=1')
     page.locator('#initiativePanel').wait_for()
     assert page.locator('.turns').count()==0
+    assert page.locator('[data-quick],#awardPlayers').count()==0
+    visit('/?campaign=b&gm=1')
+    page.locator('[data-quick=new]').click()
+    page.locator('#quickForm button').click()
+    page.get_by_text('Lia · Salvo',exact=True).wait_for()
+    assert writes()[0][2]=={'id':'new','campaign_id':'b','updated_at':'v1','is_archived':False}
+    page.locator('#modalClose').click()
+    page.locator('#awardPlayers').click()
+    page.locator('#quickForm button').click()
+    page.get_by_text('Lia · Salvo',exact=True).wait_for()
+    assert len(writes())==2 and writes()[1][1]['sheet']['char']['pa']==1
+    page.locator('#modalClose').click()
+    page.locator('[data-quick=new]').click()
+    page.evaluate("""chars.find(x=>x.id==='new').updated_at='v3';document.querySelector('#quickForm button').click()""")
+    assert len(writes())==2
+    visit('/ficha?id=new')
+    page.locator('#combat summary').click()
+    page.locator('[data-act=aim]').click()
+    page.locator('[data-act=attack]').click()
+    page.locator('#attackMode').select_option('ranged')
+    page.locator('#rollTest').click()
+    page.wait_for_timeout(900)
+    combat=writes()[-1][1]['sheet']['combat']
+    assert combat['spent']==2 and combat['attacks']==1 and not combat['aim']
     assert not errors,errors
     print('Browser OK')
     browser.close()

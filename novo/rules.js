@@ -73,7 +73,8 @@ const QuimeraSystems = (() => {
     const key=mental && resistance!=='Absorção'?'ps':'pv';
     const reduction=type==='direct'?0:mental?d.rdm:d.rd;
     const factor=[1,0.5,2,4,0,-1][resistances.indexOf(resistance)];
-    const loss=factor===-1?-amount:Math.max(0,amount-reduction)*factor;
+    const extra=d.conditions?.includes('Desestabilizado')?2:0;
+    const loss=factor===-1?-amount:Math.max(0,amount+extra-reduction)*factor;
     if(d.current[key]==null)throw Error('Máximo indefinido. Consulte o mestre.');
     return {key,loss,reduction:factor<=0?0:reduction,before:d.current[key],
       after:Math.max(0,Math.min(d.max[key],d.current[key]-loss))};
@@ -168,8 +169,11 @@ const QuimeraSystems = (() => {
     if(state.pd!=null && state.pd<=2)effects.push('Reações custam +1 PD. Mais uma Vez indisponível.');
     if(state.pd!=null && state.pd<=1)effects.push('Revés em reações. Sem Aprimoramento ou Movimentar no Limite.');
     if(hot)effects.push('Superaquecimento até descansar. Após falha, CD 10 + margem de falha. Colapso por 1d6 rodadas.');
-    const movement=Math.max(1.5,(base+1.5*mastery(a.DES)-(a.DES<0?1.5:0))*(wounded?0.5:1)*(bag.heavy?0.5:1)*(bag.load===2?0.5:1)-(bag.load===1?1.5:0));
-    return {bag,ref,rd,rdm,state,names,effects,hot,actions:loseAction?2:3,a,max,current,level,imposition,stealth,armor,
+    const conditions=(sheet.combat?.conditions||[]).map(x=>x.name);
+    const stopped=conditions.some(x=>['Agarrado','Imobilizado','Atordoado','Paralisado','Sem Gravidade'].includes(x));
+    const unable=conditions.some(x=>['Atordoado','Surpreso','Transe'].includes(x));
+    const movement=stopped?0:Math.max(1.5,(base+1.5*mastery(a.DES)-(a.DES<0?1.5:0))*(conditions.includes('Caído')?0.5:1)*(conditions.includes('Drenado')?0.5:1)*(wounded?0.5:1)*(bag.heavy?0.5:1)*(bag.load===2?0.5:1)-(bag.load===1?1.5:0));
+    return {bag,ref,rd,rdm,state,names,effects,hot,conditions,actions:unable?0:loseAction?2:3,a,max,current,level,imposition,stealth,armor,
       limit:level<=5?8:level<=10?12:level<=15?16:18,
       left:1+level-Object.values(sheet.attrs).reduce((sum,n)=>sum+n,0),
       capacity:6+a.FOR+imposition, paLimit:6+2*level,

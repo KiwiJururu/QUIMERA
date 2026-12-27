@@ -61,6 +61,10 @@ const NovoTests = (() => {
     const selected=config.selected;
     if(selected.length>2||new Set(selected.map(x=>x.name)).size!==selected.length)
       throw Error('Escolha até duas perícias diferentes.');
+    const conditions=d.conditions||[];
+    if(conditions.includes('Confuso')&&selected.length>1)throw Error('Confuso permite só uma perícia.');
+    const attacking=['melee','ranged'].includes(config.attack);
+    const penalty=attacking?(s.combat?.attacks||0):0;
     const bonus=[];
     let regress=0;
     for(const pick of selected){
@@ -70,19 +74,25 @@ const NovoTests = (() => {
       const key=pick.secondary?skill.secondary:skill.primary;
       const mastery=Math.floor(Math.max(0,d.a[key]||0)/4);
       const physical=skill.family==='Físicas'&&d.state.pv!=null&&d.state.pv<=2;
-      const effective=trained+Math.max(0,Math.min(4,mastery)-(pick.secondary?1:0))+pick.shift-Number(physical);
+      const effective=trained+Math.max(0,Math.min(4,mastery)-(pick.secondary?1:0))+pick.shift-Number(physical)-(pick===selected[config.target||0]?penalty:0);
       bonus.push(...dice(effective));
       regress+=Math.max(0,-effective);
     }
     if(!selected.length){
-      regress=Math.max(0,-config.shift);
-      bonus.push(...dice(config.shift));
+      regress=Math.max(0,penalty-config.shift);
+      bonus.push(...dice(config.shift-penalty));
     }
     const main=[20,12,10,8,6,4][Math.min(5,regress)];
     const loadPenalty=selected.some(x=>d.bag?.load===2
       ?catalog.find(skill=>skill.name===x.name)?.family==='Físicas'
       :d.bag?.load===1&&['Agilidade','Movimento'].includes(x.name));
-    const edge=Math.max(-2,Math.min(2,config.edge-Number(loadPenalty)));
+    const aim=config.attack==='ranged'&&s.combat?.aim;
+    const physicalTest=selected.some(p=>catalog.find(x=>x.name===p.name)?.family==='Físicas');
+    const setbacks=Number(loadPenalty)+Number(config.attr==='INT'&&conditions.includes('Ego Diluído'))
+      +Number((attacking||physicalTest)&&conditions.includes('Envenenado'))
+      +Number(config.attack==='melee'&&conditions.includes('Sem Gravidade'))
+      +(attacking?conditions.filter(x=>['Caído','Imobilizado','Cego'].includes(x)).length:0);
+    const edge=Math.max(-2,Math.min(2,config.edge+Number(!!aim)-setbacks));
     return {main,edge,loadPenalty,bonus,attribute:d.a[config.attr]??0};
   }
   function roll(plan,cd,alucinado,random=Math.random){

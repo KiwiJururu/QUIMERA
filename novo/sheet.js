@@ -245,7 +245,7 @@ function openNovoSheet({character,campaign},client) {
       ${Object.keys(labels).map(k=>`<p>${k.toUpperCase()} = ${formula[k]} = ${d.max[k]}</p>`).join('')}
       <p>Ajuste os valores atuais com − e +. Máximos iguais ou inferiores a zero aguardam definição do mestre.</p>
       </details></section>
-      ${defenses(d)}${conditionPanel(d)}<section><h2>Movimento e porte</h2><p>${d.actions} ações por turno antes de outros efeitos.</p>
+      ${combat.html(d)}${defenses(d)}${conditionPanel(d)}<section><h2>Movimento e porte</h2><p>${d.actions} ações por turno antes de outros efeitos.</p>
         <div class="stats"><span><b>${d.movement.toLocaleString('pt-BR')} m</b>Deslocamento</span><span><b>${d.capacity}</b>Carga</span><span><b>${d.armor}</b>RD de porte</span></div>
         <p>Imposição ${d.imposition} · Furtividade ${d.stealth}</p></section>
       <section><h2>${esc(c.origin)}</h2><p>${esc(rules.origins[c.origin])}</p>
@@ -284,9 +284,16 @@ function openNovoSheet({character,campaign},client) {
   const steps=Array.from({length:11},(_,i)=>[i-5,i===5?'Sem ajuste':i<5?`${5-i} Regresso(s)`:`+${i-5} Progresso(s)`]);
   function testPanel(d){
     config.selected=config.selected.filter(x=>T.level(sheet,x.name)>0);
+    if(C.has(sheet,'Confuso'))config.selected=config.selected.slice(0,1);
+    if(!config.selected[config.target])config.target=0;
     const p=T.plan(sheet,d,config);
+    const turn=C.info(sheet);
     const secret=d.state.ps!=null&&d.state.ps<=2&&(config.attr==='PER'||config.selected.some(x=>['Investigação','Observação'].includes(x.name)));
     return `<section><h2>Montar teste</h2>
+      <label>Modalidade<select id="attackMode">${options([['','Teste livre'],['melee','Ataque corpo a corpo'],['ranged','Ataque à distância']],config.attack||'')}</select></label>
+      ${config.attack?`<p>${turn.left} ações disponíveis · ${turn.attacks} Regresso(s) pelo ataque consecutivo. A rolagem usa 1 ação. Desconte a munição no inventário.</p>
+        ${turn.attacks&&config.selected.length>1?`<label>Aplicar Regressos em<select id="attackTarget">${options(config.selected.map((x,i)=>[i,x.name]),config.target)}</select></label>`:''}`:''}
+      ${C.has(sheet,'Confuso')?'<p>Confuso · máximo de uma perícia.</p>':''}
       <div class="pair"><label>Atributo<select id="attribute">${options(Object.entries(d.a).map(([k,n])=>[k,k+' ('+n+')']),config.attr)}</select></label>
       <label>CD opcional<input type="number" id="cd" placeholder="Sem CD" value="${esc(cd)}"></label></div>
       ${p.loadPenalty?'<p class="effect">Revés por sobrecarga incluído na rolagem.</p>':''}
@@ -302,7 +309,7 @@ function openNovoSheet({character,campaign},client) {
       }).join('')||`<label>Teste puro<select id="pure">${options(steps,config.shift)}</select></label>`}
       <p>${[`${1+Math.abs(p.edge)}d${p.main}`,config.attr+' ('+p.attribute+')',...p.bonus.map(n=>'d'+n)].join(' + ')}</p>
       ${secret?'<p class="effect">Teste secreto. Peça ao mestre para rolar em particular.</p>':
-      '<button id="rollTest" class="primary">Rolar teste</button>'}
+      `<button id="rollTest" class="primary" ${config.attack&&(!turn.left||conflict)?'disabled':''}>${config.attack?'Atacar · 1 ação':'Rolar teste'}</button>`}
       <output id="result" aria-live="polite">${secret?'':esc(result)}</output>
       <p>Escolha até duas perícias treinadas abaixo. A rolagem fica neste dispositivo.</p>
     </section>
@@ -331,6 +338,8 @@ function openNovoSheet({character,campaign},client) {
     $('#pool').onchange=e=>{pool=e.target.value;drawCatalog()};
     $('#cd').oninput=e=>{cd=e.target.value;$('#result').textContent=result=''};
     function refresh(){result='';render()}
+    $('#attackMode').onchange=e=>{config.attack=e.target.value;refresh()};
+    if($('#attackTarget'))$('#attackTarget').onchange=e=>{config.target=+e.target.value;refresh()};
     $('#attribute').onchange=e=>{config.attr=e.target.value;refresh()};
     $('#edge').onchange=e=>{config.edge=+e.target.value;refresh()};
     if($('#pure'))$('#pure').onchange=e=>{config.shift=+e.target.value;refresh()};
@@ -348,11 +357,17 @@ function openNovoSheet({character,campaign},client) {
       if(b.id==='rollTest'){
         const r=T.roll(T.plan(sheet,d,config),cd===''?null:Number(cd),d.state.ps!=null&&d.state.ps<=1);
         result=`${r.total} ${r.result} · Dados [${r.all.join(', ')}] → ${r.chosen} + (${d.a[config.attr]})${r.values.map(n=>' + '+n).join('')}${r.margin==null?'':' · Margem '+r.margin}`;
-        $('#result').textContent=result;
+        if(config.attack){
+          if(conflict)return;
+          C.act(sheet,config.attack);
+          result='Último ataque · '+result;
+          changed();
+        }else $('#result').textContent=result;
       }else if(remove!=null){config.selected.splice(+remove,1);refresh()}
       else if(pick!=null){
         const {name}=T.catalog[pick], idx=config.selected.findIndex(x=>x.name===name);
         if(idx>=0)config.selected.splice(idx,1);
+        else if(C.has(sheet,'Confuso')&&config.selected.length)return alert('Confuso limita o teste a uma perícia.');
         else if(config.selected.length<2)config.selected.push({name,shift:0,secondary:false});
         else return alert('Retire uma das duas perícias antes de escolher outra.');
         refresh();
@@ -487,6 +502,9 @@ function openNovoSheet({character,campaign},client) {
       }
     });
   }
+  const C=combatRules(rules);
+  const combat=combatPanel({root,get:()=>sheet,esc,options,changed,locked:()=>conflict,rules,C,
+    attack:()=>{tab='Testes';config.attack='melee';result='';render();$('nav').scrollIntoView()}});
   const powers=powerPanel({root,esc,options,rules,tests:T,get:()=>sheet,changed,locked:()=>conflict});
   const bag=bagPanel({root,esc,options,rules,get:()=>sheet,changed,locked:()=>conflict});
   function render(){
@@ -503,7 +521,7 @@ function openNovoSheet({character,campaign},client) {
     if(tab==='Inventário')bag.bind();
     if(tab==='Poderes')powers.bind();
     if(tab==='Laços')bindBonds();
-    if(tab==='Resumo')bindOverview();
+    if(tab==='Resumo'){bindOverview();combat.bind()}
     if(tab==='Notas'){
       $('#notes').oninput=e=>{c.notes=e.target.value;changed(false)};
       $('#name').oninput=e=>{
@@ -519,7 +537,7 @@ function openNovoSheet({character,campaign},client) {
     if(!button || button.disabled)return;
     const {tab:next,key,delta,roll}=button.dataset;
     const d=rules.stats(sheet);
-    if(next){tab=next;result='';lastRoll='';render();return}
+    if(next){config.attack='';tab=next;result='';lastRoll='';render();return}
     if(roll){
       if(roll==='PER'&&d.state.ps!=null&&d.state.ps<=2){$('output').textContent='Teste secreto. Peça ao mestre para rolar.';return}
       const die=1+Math.floor(Math.random()*20);
