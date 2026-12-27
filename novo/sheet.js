@@ -24,7 +24,7 @@ function openNovoSheet({character,campaign},client) {
       <header><a href="${esc(back)}">‹ ${esc(campaign.name)}</a>
         <button id="sync" aria-live="polite">Salvo</button></header>
       <section id="identity"></section><div id="message" role="status"></div>
-      <nav aria-label="Ficha">${['Resumo','Atributos','Notas'].map(label=>
+      <nav aria-label="Ficha">${['Resumo','Testes','Atributos','Notas'].map(label=>
         `<button data-tab="${label}">${label}</button>`).join('')}</nav>
       <main></main>
       <footer>Novo Quimera · prévia de criação e recursos</footer>
@@ -120,6 +120,27 @@ function openNovoSheet({character,campaign},client) {
     ['Impulso','Sem Mirar ou preparar defesas.','Use uma ação para avançar ou atacar uma ameaça.'],
     ['Pânico','+1 Pressão extra se sofrer dano em PV ou PS.','Ao sofrer dano ou falhar, perca uma ação no próximo turno.']
   ];
+  const insanity=[
+    'Efeito manada · quem vê ou ouve recebe Pressão igual ao Laço.',
+    'Estorvo · aliados adjacentes têm Revés na primeira ação.',
+    'Guarda aberta · metade da RD e REF. Sem Aparar ou Esquivar.',
+    'Travamento · perca 1 ação. Não gaste PD.',
+    'Desorientado · Revés em todos os testes.',
+    'Crise · perca as ações e ataque à sua volta. Um alvo a até 9 m sofre Revés e 1 Regresso até o fim da rodada ou até ser contido.'
+  ];
+  function emergencyRoll(d,key){
+    if(key==='insanity'){
+      const index=Math.floor(Math.random()*6);
+      return `1d6 → ${index+1}. ${insanity[index]}`;
+    }
+    const name=key==='ps'||'EXI' in d.a?'Compostura':'Fortitude';
+    const target=key==='ps'?12+2*(sheet.pressure||0):10+(sheet.round||1);
+    const selected=T.level(sheet,name)?[{name,shift:0}]:[];
+    const p=T.plan(sheet,d,{attr:'DES',selected,edge:0,shift:0});
+    p.attribute=0;
+    const r=T.roll(p,target,d.state.ps!=null&&d.state.ps<=1);
+    return `${name} · d20 (${r.chosen})${r.values.map(n=>' + '+n).join('')} = ${r.total} contra CD ${target} · ${r.result}. Confirme as consequências com o mestre.`;
+  }
   function conditionPanel(d){
     const spirit='EXI' in d.a;
     const scars=sheet.scars||0, round=sheet.round||1, pressure=sheet.pressure||0;
@@ -134,12 +155,15 @@ function openNovoSheet({character,campaign},client) {
         ${turns<=0?`<p>${spirit?'Dissipação permanente':'Morte'} ao zerar PV.</p>`:
         `<div class="row">Estágio de ${turns}${counter('round',round,1,turns,'estágio')}</div>
         <p>1d20 + ${spirit?'Compostura':'Fortitude'} contra CD ${10+round}.</p>
-        <button id="recover">Sobreviver · 1 PV e +1 ${spirit?'Fissura':'Ferimento'}</button>`}`:''}
+        <button data-emergency="pv">Rolar estabilização</button> <button id="recover">Sobreviver · 1 PV e +1 ${spirit?'Fissura':'Ferimento'}</button>`}`:''}
       ${d.state.ps!=null&&d.state.ps<=2?`<h3>Reflexo mental</h3>
         ${reflex?`<strong>${reflex[0]}</strong><p>${reflex[d.state.ps<=1?2:1]}</p>`:
         '<button id="reflex">Sortear reflexo · 1d6</button>'}`:''}
       ${d.current.ps===0?`<h3>Insanidade</h3><p>Primeira ação para rolar 1d6. O mestre escolhe o próximo a agir.</p>
-        <p>No fim do turno, 1d20 + Compostura contra CD ${12+2*pressure}. Quatro falhas geram Trauma Permanente e exigem ajuda.</p>`:''}
+        <p>No fim do turno, 1d20 + Compostura contra CD ${12+2*pressure}. Quatro falhas geram Trauma Permanente e exigem ajuda.</p>
+        <div class="dice"><button data-emergency="insanity">Insanidade · 1d6</button>
+        <button data-emergency="ps">Testar Compostura</button></div>`:''}
+      <output id="emergency" aria-live="polite"></output>
       <div class="row">Pressão ${counter('pressure',pressure,0,Infinity,'pressão')}</div>
       <div class="row">${spirit?'Fissuras':'Ferimentos'} ${counter('scars',scars,0,4,'marcas')}</div>
       ${config.length?`<details ${config.some(k=>d.state[k]==null)?'open':''}><summary>Distribuição dos marcos</summary>
@@ -252,14 +276,105 @@ function openNovoSheet({character,campaign},client) {
         ${d.level>=20?'Nível máximo':`Subir para NP ${d.level+1} · ${d.paLimit} PA`}</button>
       </section>`;
   }
+  const T=NovoTests;
+  const config={selected:[],attr:'DES',shift:0,edge:0};
+  let pool='live', search='', owned=false, cd='', result='';
+  const normalized=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const options=(pairs,value)=>pairs.map(([k,v])=>`<option value="${k}" ${k===value?'selected':''}>${v}</option>`).join('');
+  const steps=Array.from({length:11},(_,i)=>[i-5,i===5?'Sem ajuste':i<5?`${5-i} Regresso(s)`:`+${i-5} Progresso(s)`]);
+  function testPanel(d){
+    config.selected=config.selected.filter(x=>T.level(sheet,x.name)>0);
+    const p=T.plan(sheet,d,config);
+    const secret=d.state.ps!=null&&d.state.ps<=2&&(config.attr==='PER'||config.selected.some(x=>['Investigação','Observação'].includes(x.name)));
+    return `<section><h2>Montar teste</h2>
+      <div class="pair"><label>Atributo<select id="attribute">${options(Object.entries(d.a).map(([k,n])=>[k,k+' ('+n+')']),config.attr)}</select></label>
+      <label>CD opcional<input type="number" id="cd" placeholder="Sem CD" value="${esc(cd)}"></label></div>
+      <label>Vantagem após anulações<select id="edge">${options([[-2,'Revés extremo'],[-1,'Revés'],[0,'Normal'],[1,'Trunfo'],[2,'Trunfo extremo']],config.edge)}</select></label>
+      ${config.selected.map((pick,i)=>{
+        const skill=T.catalog.find(s=>s.name===pick.name);
+        const code=pick.secondary?skill.secondary:skill.primary;
+        return `<div class="row"><strong>${skill.name}</strong><button data-remove="${i}">Retirar</button></div>
+          ${skill.secondary?`<label>Status Chave<select data-secondary="${i}">${options([[0,skill.primary+' · principal'],[1,skill.secondary+' · secundário']],+pick.secondary)}</select></label>`:''}
+          ${code in d.a?'':'<p>Sem correspondência definida para '+code+'. Aplique a maestria manualmente.</p>'}
+          ${skill.family==='Físicas'&&d.state.pv!=null&&d.state.pv<=2?'<p>Ferido · 1 Regresso aplicado.</p>':''}
+          <select aria-label="Ajuste de ${skill.name}" data-shift="${i}">${options(steps,pick.shift)}</select>`;
+      }).join('')||`<label>Teste puro<select id="pure">${options(steps,config.shift)}</select></label>`}
+      <p>${[`${1+Math.abs(p.edge)}d${p.main}`,config.attr+' ('+p.attribute+')',...p.bonus.map(n=>'d'+n)].join(' + ')}</p>
+      ${secret?'<p class="effect">Teste secreto. Peça ao mestre para rolar em particular.</p>':
+      '<button id="rollTest" class="primary">Rolar teste</button>'}
+      <output id="result" aria-live="polite">${secret?'':esc(result)}</output>
+      <p>Escolha até duas perícias treinadas abaixo. A rolagem fica neste dispositivo.</p>
+    </section>
+    <section><h2>Perícias</h2>
+      <label>Pagamento<select id="pool">${options([['live','Jogo · '+sheet.char.pa+' PA'],['creation','Criação · '+sheet.creation.extra+' PA extras']],pool)}</select></label>
+      <input type="search" id="search" aria-label="Buscar perícias" placeholder="Buscar nome ou aplicação" value="${esc(search)}">
+      <label><input type="checkbox" id="owned" ${owned?'checked':''}> Apenas treinadas</label>
+      <p id="feedback" role="status"></p><div id="catalog"></div></section>`;
+  }
+  function drawCatalog(){
+    $('#catalog').innerHTML=T.catalog.map((skill,i)=>{
+      const n=T.level(sheet,skill.name),cost=T.cost(n),picked=config.selected.some(x=>x.name===skill.name);
+      if((owned&&!n)||!normalized([skill.name,skill.family,skill.hint,skill.primary,skill.secondary].join(' ')).includes(normalized(search)))return '';
+      return `<div class="skill"><strong>${skill.name} · ${n?'d'+T.dice(n)[0]:'Sem treino'}</strong>
+        <small>${skill.family} · ${skill.primary}${skill.secondary?' / '+skill.secondary:''}</small>
+        <p>${skill.hint}</p><div class="dice">
+        ${n?`<button data-pick="${i}" aria-pressed="${picked}">${picked?'Retirar':'Usar'}</button>`:''}
+        ${cost?`<button data-buy="${i}" ${cost>T.balance(sheet,pool)?'disabled':''}>d${T.dice(n+1)[0]} · ${cost} PA</button>`:''}
+        ${n?`<button data-refund="${i}">Reembolsar</button>`:''}</div></div>`;
+    }).join('')||'<p>Nenhuma perícia encontrada. Confira os filtros.</p>';
+  }
+  function bindTests(d){
+    drawCatalog();
+    $('#search').oninput=e=>{search=e.target.value;drawCatalog()};
+    $('#owned').onchange=e=>{owned=e.target.checked;drawCatalog()};
+    $('#pool').onchange=e=>{pool=e.target.value;drawCatalog()};
+    $('#cd').oninput=e=>{cd=e.target.value;$('#result').textContent=result=''};
+    function refresh(){result='';render()}
+    $('#attribute').onchange=e=>{config.attr=e.target.value;refresh()};
+    $('#edge').onchange=e=>{config.edge=+e.target.value;refresh()};
+    if($('#pure'))$('#pure').onchange=e=>{config.shift=+e.target.value;refresh()};
+    root.querySelectorAll('[data-secondary]').forEach(el=>el.onchange=()=>{
+      config.selected[el.dataset.secondary].secondary=!!+el.value;refresh();
+    });
+    root.querySelectorAll('[data-shift]').forEach(el=>el.onchange=()=>{
+      config.selected[el.dataset.shift].shift=+el.value;refresh();
+    });
+    $('main').onclick=e=>{
+      if(tab!=='Testes')return;
+      const b=e.target.closest('button');
+      if(!b||b.disabled)return;
+      const {buy,refund,pick,remove}=b.dataset;
+      if(b.id==='rollTest'){
+        const r=T.roll(T.plan(sheet,d,config),cd===''?null:Number(cd),d.state.ps!=null&&d.state.ps<=1);
+        result=`${r.total} ${r.result} · Dados [${r.all.join(', ')}] → ${r.chosen} + (${d.a[config.attr]})${r.values.map(n=>' + '+n).join('')}${r.margin==null?'':' · Margem '+r.margin}`;
+        $('#result').textContent=result;
+      }else if(remove!=null){config.selected.splice(+remove,1);refresh()}
+      else if(pick!=null){
+        const {name}=T.catalog[pick], idx=config.selected.findIndex(x=>x.name===name);
+        if(idx>=0)config.selected.splice(idx,1);
+        else if(config.selected.length<2)config.selected.push({name,shift:0,secondary:false});
+        else return alert('Retire uma das duas perícias antes de escolher outra.');
+        refresh();
+        $('nav').scrollIntoView();
+      }else if(!conflict && (buy!=null||refund!=null)){
+        const skill=T.catalog[buy??refund],n=T.level(sheet,skill.name);
+        const msg=buy!=null?`Gastar ${T.cost(n)} PA de ${pool==='live'?'jogo':'criação'}?`:'Devolver a última compra à reserva original?';
+        if(!confirm(skill.name+' · '+msg))return;
+        try{T.train(sheet,skill,pool,refund!=null);result='';changed()}
+        catch(err){alert(err.message)}
+      }
+    };
+  }
   function render(){
     const d=rules.stats(sheet),c=sheet.char;
     $('#identity').innerHTML=`<small>NOVO QUIMERA　 /　 NP ${d.level}</small>
       <h1>${esc(c.name)}</h1><div>${esc(c.origin)} · ${esc(c.size)}${c.player?' · '+esc(c.player):''}</div>`;
     root.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
-    $('main').innerHTML=tab==='Resumo'?overview(d):tab==='Atributos'?attributes(d):
+    $('main').innerHTML=tab==='Resumo'?overview(d):tab==='Testes'?testPanel(d):tab==='Atributos'?attributes(d):
       `<section><label>Nome do personagem<input maxlength="160" id="name" value="${esc(c.name)}"></label>
         <label>Notas da campanha<textarea rows="10" id="notes">${esc(c.notes)}</textarea></label></section>`;
+    $('main').onclick=null;
+    if(tab==='Testes')bindTests(d);
     if(tab==='Resumo')bindOverview();
     if(tab==='Notas'){
       $('#notes').oninput=e=>{c.notes=e.target.value;changed(false)};
@@ -276,11 +391,16 @@ function openNovoSheet({character,campaign},client) {
     if(!button || button.disabled)return;
     const {tab:next,key,delta,roll}=button.dataset;
     const d=rules.stats(sheet);
-    if(next){tab=next;render();return}
+    if(next){tab=next;result='';lastRoll='';render();return}
     if(roll){
+      if(roll==='PER'&&d.state.ps!=null&&d.state.ps<=2){$('output').textContent='Teste secreto. Peça ao mestre para rolar.';return}
       const die=1+Math.floor(Math.random()*20);
       lastRoll=`d20 (${die}) + ${roll} (${d.a[roll]}) = ${die+d.a[roll]}`;
       $('output').textContent=lastRoll;
+      return;
+    }
+    if(button.dataset.emergency){
+      $('#emergency').textContent=emergencyRoll(d,button.dataset.emergency);
       return;
     }
     if(conflict) return;

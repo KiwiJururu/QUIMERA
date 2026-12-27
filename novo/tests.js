@@ -1,0 +1,100 @@
+// As tabelas detalhadas das páginas 16 e 17 prevalecem sobre o índice.
+const NovoTests = (() => {
+  const families = ['Físicas','Mentais','Combate'];
+  const catalog = [
+    ['Fortitude','CON','Resistência, fôlego, venenos e estabilização'],
+    ['Movimento','DES','Corrida, escalada, natação e fuga'],
+    ['Postura','CON','Equilíbrio e firmeza sob pressão'],
+    ['Agilidade','DES','Acrobacia, furtividade e mudanças de direção'],
+    ['Potência','FOR','Empurrar, erguer e quebrar'],
+    ['Visão','PER','Foco e detalhes à distância'],
+    ['Audição','PER','Distinguir sons e localizar no escuro'],
+    ['Intimidação','CON','Coagir pelo porte físico'],
+    ['Investigação','INT','Vestígios, perícia forense e dedução'],
+    ['Ocultismo','INT','Rituais, entidades, selos e maldições'],
+    ['Astúcia','INT','Improviso, mentira e disfarce'],
+    ['Atração','CAR','Charme e primeira impressão'],
+    ['Observação','PER','Comportamento, sinais sutis e emboscadas'],
+    ['Ciências','INT','Conhecimento acadêmico e tecnologia'],
+    ['Cuidados','INT','Socorro, estabilização e reparos'],
+    ['Pilotar','DES','Veículos e máquinas'],
+    ['Sobrevivência','INT','Rastreamento, abrigo e orientação'],
+    ['Persuasão','CAR','Convencer e negociar'],
+    ['Inspiração','CAR','Liderar e aliviar Pressão'],
+    ['Presença','ESP','Energia espiritual e aura'],
+    ['Compostura','ESP','Controle emocional e resistência à Insanidade'],
+    ['Linguagens','INT','Idiomas, cifras e símbolos'],
+    ['Técnica','DES','Armas brancas e artes marciais','INT'],
+    ['Briga','FOR','Combate desarmado e agarrões','CON'],
+    ['Contra-Guarda','FOR','Desviar golpes com armas ou objetos','DES'],
+    ['Evasão','PER','Antecipar golpes e esquivar','DES'],
+    ['Precisão','DES','Armas de fogo, arcos e arremessos','PER'],
+    ['Liberação','ESP','Canalizar Chi e poderes','CON']
+  ].map(([name,primary,hint,secondary],i)=>({name,primary,hint,secondary,family:families[i<8?0:i<22?1:2]}));
+  const level=(s,name)=>s.skills?.[name]?.length||0;
+  const cost=n=>[2,3,5,7,9][n];
+  const balance=(s,pool)=>pool==='creation'?s.creation.extra:s.char.pa;
+  function train(s,skill,pool,refund=false){
+    const n=level(s,skill.name);
+    const last=s.skills?.[skill.name]?.[n-1];
+    if(refund)pool=last?.pool;
+    if(!['creation','live'].includes(pool))throw Error('Sem compra registrada.');
+    const price=refund?last.amount:cost(n);
+    if(price!==cost(refund?n-1:n)||!price)throw Error('Treinamento inválido.');
+    const total=balance(s,pool)+(refund?price:-price);
+    if(total<0)throw Error('PA insuficiente nessa reserva.');
+    if(pool==='live'&&total>6+2*s.char.level)throw Error('Use PA antes de receber o reembolso para não ultrapassar o teto.');
+    if(!s.skills)s.skills={};
+    if(!s.skills[skill.name])s.skills[skill.name]=[];
+    if(refund)s.skills[skill.name].pop();
+    else s.skills[skill.name].push({amount:price,pool});
+    if(pool==='creation')s.creation.extra=total;
+    else s.char.pa=total;
+  }
+  const faces=[0,4,6,8,10,12];
+  function dice(n){
+    const out=[];
+    while(n>0){out.push(faces[Math.min(n,5)]);n-=5}
+    return out;
+  }
+  function plan(s,d,config){
+    const selected=config.selected;
+    if(selected.length>2||new Set(selected.map(x=>x.name)).size!==selected.length)
+      throw Error('Escolha até duas perícias diferentes.');
+    const bonus=[];
+    let regress=0;
+    for(const pick of selected){
+      const skill=catalog.find(x=>x.name===pick.name);
+      const trained=level(s,pick.name);
+      if(!skill||!trained)throw Error('Escolha uma perícia treinada.');
+      const key=pick.secondary?skill.secondary:skill.primary;
+      const mastery=Math.floor(Math.max(0,d.a[key]||0)/4);
+      const physical=skill.family==='Físicas'&&d.state.pv!=null&&d.state.pv<=2;
+      const effective=trained+Math.max(0,Math.min(4,mastery)-(pick.secondary?1:0))+pick.shift-Number(physical);
+      bonus.push(...dice(effective));
+      regress+=Math.max(0,-effective);
+    }
+    if(!selected.length){
+      regress=Math.max(0,-config.shift);
+      bonus.push(...dice(config.shift));
+    }
+    const main=[20,12,10,8,6,4][Math.min(5,regress)];
+    const edge=Math.max(-2,Math.min(2,config.edge));
+    return {main,edge,bonus,attribute:d.a[config.attr]??0};
+  }
+  function roll(plan,cd,alucinado,random=Math.random){
+    const die=n=>1+Math.floor(random()*n);
+    const all=Array.from({length:1+Math.abs(plan.edge)},()=>die(plan.main));
+    const chosen=plan.edge<0?Math.min(...all):Math.max(...all);
+    const values=plan.bonus.map(die);
+    const total=chosen+plan.attribute+values.reduce((a,b)=>a+b,0);
+    const margin=cd==null?null:total-cd;
+    const critical=chosen===20||margin>=10;
+    const disaster=(plan.main===20&&chosen<=(alucinado?3:1))||margin<=-10;
+    const result=critical&&disaster?'Decisão do mestre':disaster?'Desastre':critical?'Sucesso Brilhante':
+      margin==null?'':margin>=0?'Sucesso':'Falha';
+    return {all,chosen,values,total,result,margin};
+  }
+  return {catalog,level,cost,balance,train,dice,plan,roll};
+})();
+if(typeof module!=='undefined')module.exports=NovoTests;

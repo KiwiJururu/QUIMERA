@@ -39,3 +39,10 @@ select{display:block;width:100%;min-height:44px;font:inherit;background:white;co
 .effect{border-left:3px solid #b47934;background:#faf0df;padding:8px 10px}
 details[open] summary{margin-bottom:10px}
 h3{font-size:16px;margin-bottom:6px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pair label{min-width:0}
+.skill{border-top:1px solid var(--line);padding:12px 0}
+.skill small{display:block}
+.skill [aria-pressed=true]{background:var(--purple);color:white}
+input[type=checkbox]{width:20px;height:20px;margin:0;vertical-align:middle;accent-color:var(--purple)}
+@media(max-width:390px){nav button{font-size:13px;padding-inline:1px}}
