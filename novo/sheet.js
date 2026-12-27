@@ -112,12 +112,108 @@ function openNovoSheet({character,campaign},client) {
     return `<div class="counter"><button aria-label="Reduzir ${title}" data-key="${key}" data-delta="-1" ${value<=min?'disabled':''}>−</button>
       <b>${value}</b><button aria-label="Aumentar ${title}" data-key="${key}" data-delta="1" ${value>=max?'disabled':''}>+</button></div>`;
   }
+  const reflexes=[
+    ['Paranoia','Sem bônus de ajuda, Laços ou testes conjuntos.','1 Regresso por criatura adjacente, até 3.'],
+    ['Obsessão','Escolha um alvo. 1 Regresso ao atacar outro.','Ataques e reações só contra o alvo escolhido.'],
+    ['Fuga','+1 Pressão se encerrar o turno ao lado de um inimigo.','Primeira ação para fugir da maior ameaça.'],
+    ['Apatia','Sem PD para forçar sucesso ou Mais uma Vez.','Sem primeira reação gratuita.'],
+    ['Impulso','Sem Mirar ou preparar defesas.','Use uma ação para avançar ou atacar uma ameaça.'],
+    ['Pânico','+1 Pressão extra se sofrer dano em PV ou PS.','Ao sofrer dano ou falhar, perca uma ação no próximo turno.']
+  ];
+  function conditionPanel(d){
+    const spirit='EXI' in d.a;
+    const scars=sheet.scars||0, round=sheet.round||1, pressure=sheet.pressure||0;
+    const turns=(d.a[spirit?'EXI':'CON']<0?3:4)-scars;
+    const reflex=reflexes[sheet.reflex-1];
+    const config=Object.keys(labels).filter(k=>d.max[k]>0&&d.max[k]%3===2);
+    return `<section><h2>Estado atual</h2>
+      ${d.effects.map(effect=>`<p class="effect">${effect}</p>`).join('')}
+      ${d.hot?`<button id="rest" ${d.current.pd>0?'':'disabled'}>Confirmar descanso curto</button>
+        <p>Primeiro ajuste os PD recuperados.</p>`:''}
+      ${d.current.pv===0?`<h3>${d.names.pv}</h3>
+        ${turns<=0?`<p>${spirit?'Dissipação permanente':'Morte'} ao zerar PV.</p>`:
+        `<div class="row">Estágio de ${turns}${counter('round',round,1,turns,'estágio')}</div>
+        <p>1d20 + ${spirit?'Compostura':'Fortitude'} contra CD ${10+round}.</p>
+        <button id="recover">Sobreviver · 1 PV e +1 ${spirit?'Fissura':'Ferimento'}</button>`}`:''}
+      ${d.state.ps!=null&&d.state.ps<=2?`<h3>Reflexo mental</h3>
+        ${reflex?`<strong>${reflex[0]}</strong><p>${reflex[d.state.ps<=1?2:1]}</p>`:
+        '<button id="reflex">Sortear reflexo · 1d6</button>'}`:''}
+      ${d.current.ps===0?`<h3>Insanidade</h3><p>Primeira ação para rolar 1d6. O mestre escolhe o próximo a agir.</p>
+        <p>No fim do turno, 1d20 + Compostura contra CD ${12+2*pressure}. Quatro falhas geram Trauma Permanente e exigem ajuda.</p>`:''}
+      <div class="row">Pressão ${counter('pressure',pressure,0,Infinity,'pressão')}</div>
+      <div class="row">${spirit?'Fissuras':'Ferimentos'} ${counter('scars',scars,0,4,'marcas')}</div>
+      ${config.length?`<details ${config.some(k=>d.state[k]==null)?'open':''}><summary>Distribuição dos marcos</summary>
+      <p>O total deixa resto 2. Confirme com o mestre onde colocar o segundo ponto, do vazio ao cheio.</p>
+      ${config.map(k=>{
+        const n=Math.floor(d.max[k]/3);
+        return `<label>${labels[k]}<select data-extra="${k}">
+          <option value="">A definir</option>
+          <option value="middle" ${sheet.extra?.[k]==='middle'?'selected':''}>${n+1} / ${n+1} / ${n}</option>
+          <option value="last" ${sheet.extra?.[k]==='last'?'selected':''}>${n+1} / ${n} / ${n+1}</option>
+        </select></label>`;
+      }).join('')}</details>`:''}
+    </section>`;
+  }
+  function defenses(d){
+    return `<section><h2>Defesas</h2><div class="stats">
+      <span><b>${d.ref??'—'}</b>REF</span><span><b>${d.rd}</b>RD</span><span><b>${d.rdm}</b>RDM</span></div>
+      <details><summary>Ajustar defesas e equipamentos</summary>
+      <p>Confirme a base de REF do porte com o mestre. Somamos DES e PER. As reduções preservam frações.</p>
+      <form id="defense">${Object.entries({base:'REF base do porte',ref:'REF de equipamentos',rd:'RD de armadura',rdm:'RDM adicional'}).map(([k,label])=>
+        `<label>${label}<input name="${k}" type="number" step="1" value="${esc(sheet.defense?.[k]??(k==='base'?'':0))}"></label>`).join('')}
+        <button class="primary">Salvar defesas</button></form></details>
+      <details><summary>Aplicar dano</summary>
+        <label>Tipo<select id="type"><option value="physical">Físico · RD</option>
+          <option value="mental">Mental · RDM</option><option value="direct">Direto em PV · sem redução</option></select></label>
+        <label>Resistência<select id="factor">${rules.resistances.map(v=>`<option>${v}</option>`).join('')}</select></label>
+        <label>Dano bruto<input id="amount" type="number" min="1" inputmode="numeric"></label>
+        <output id="preview" aria-live="polite"></output>
+        <div id="apply" class="dice"></div>
+      </details></section>`;
+  }
+  function bindOverview(){
+    $('#defense').onsubmit=e=>{
+      e.preventDefault();
+      if(conflict)return;
+      const f=new FormData(e.target);
+      sheet.defense={};
+      for(const [key,v] of f)if(v!=='')sheet.defense[key]=Number(v);
+      changed();
+    };
+    function preview(){
+      $('#apply').textContent='';
+      if(!$('#amount').value){$('#preview').textContent='';return}
+      try{
+        const result=rules.damage(rules.stats(sheet),$('#type').value,Number($('#amount').value),$('#factor').value);
+        const {after,before,key,reduction,loss}=result;
+        $('#preview').textContent=`Redução ${reduction} · ${loss<0?'Cura':'Dano'} ${Math.abs(loss)} · ${key.toUpperCase()} ${before} → ${after}`;
+        if(before===after)return;
+        const choices=Number.isInteger(after)?[after]:[Math.floor(after),Math.ceil(after)];
+        for(const value of choices){
+          const b=document.createElement('button');
+          b.textContent=`Aplicar · ficar com ${value} ${key.toUpperCase()}`;
+          b.onclick=()=>{
+            if(conflict || !b.isConnected)return;
+            rules.adjust(sheet,key,value);
+            changed();
+          };
+          $('#apply').append(b);
+        }
+      }catch(err){$('#preview').textContent=err.message}
+    }
+    $('#amount').oninput=$('#type').onchange=$('#factor').onchange=preview;
+    root.querySelectorAll('[data-extra]').forEach(el=>el.onchange=()=>{
+      if(conflict)return;
+      sheet.extra={...sheet.extra,[el.dataset.extra]:el.value};
+      changed();
+    });
+  }
   function overview(d){
     const c=sheet.char;
     return `<section><h2>Recursos</h2>${Object.keys(labels).map(k=>`
       <div class="row">
         <div class="grow"><strong>${labels[k]}</strong> <small>/ ${d.max[k]} ${k.toUpperCase()}</small>
-        ${d.current[k]===null?'':`<progress class="${k}" max="${d.max[k]}" value="${d.current[k]}" aria-label="${labels[k]}"></progress>`}</div>
+        ${d.current[k]===null?'':`<progress class="${k}" max="${d.max[k]}" value="${d.current[k]}" aria-label="${labels[k]}"></progress><small>${d.names[k]}</small>`}</div>
         ${d.current[k]===null?'A definir':counter(k,d.current[k],0,d.max[k],labels[k])}
       </div>`).join('')}
       <details><summary>Como foi calculado?</summary>
@@ -125,7 +221,7 @@ function openNovoSheet({character,campaign},client) {
       ${Object.keys(labels).map(k=>`<p>${k.toUpperCase()} = ${formula[k]} = ${d.max[k]}</p>`).join('')}
       <p>Ajuste os valores atuais com − e +. Máximos iguais ou inferiores a zero aguardam definição do mestre.</p>
       </details></section>
-      <section><h2>Movimento e porte</h2>
+      ${defenses(d)}${conditionPanel(d)}<section><h2>Movimento e porte</h2><p>${d.actions} ações por turno antes de outros efeitos.</p>
         <div class="stats"><span><b>${d.movement.toLocaleString('pt-BR')} m</b>Deslocamento</span><span><b>${d.capacity}</b>Carga</span><span><b>${d.armor}</b>RD de porte</span></div>
         <p>Imposição ${d.imposition} · Furtividade ${d.stealth}</p></section>
       <section><h2>${esc(c.origin)}</h2><p>${esc(rules.origins[c.origin])}</p>
@@ -164,6 +260,7 @@ function openNovoSheet({character,campaign},client) {
     $('main').innerHTML=tab==='Resumo'?overview(d):tab==='Atributos'?attributes(d):
       `<section><label>Nome do personagem<input maxlength="160" id="name" value="${esc(c.name)}"></label>
         <label>Notas da campanha<textarea rows="10" id="notes">${esc(c.notes)}</textarea></label></section>`;
+    if(tab==='Resumo')bindOverview();
     if(tab==='Notas'){
       $('#notes').oninput=e=>{c.notes=e.target.value;changed(false)};
       $('#name').oninput=e=>{
@@ -187,10 +284,19 @@ function openNovoSheet({character,campaign},client) {
       return;
     }
     if(conflict) return;
+    if(button.id==='rest'){sheet.overheated=false;changed();return}
+    if(button.id==='reflex'){sheet.reflex=1+Math.floor(Math.random()*6);changed();return}
+    if(button.id==='recover'){
+      if(!confirm('Confirmar sobrevivência e registrar a consequência permanente desta queda?'))return;
+      sheet.scars=(sheet.scars||0)+1;
+      rules.adjust(sheet,'pv',1);
+      changed();return;
+    }
     if(key){
       if(key==='pa') sheet.char.pa+=Number(delta);
       else if(key in d.a)sheet.attrs[key]+=Number(delta);
-      else sheet.resources[key]=d.current[key]+Number(delta);
+      else if(key in labels)rules.adjust(sheet,key,d.current[key]+Number(delta));
+      else if(['round','scars','pressure'].includes(key))sheet[key]=(sheet[key]??(key==='round'?1:0))+Number(delta);
       changed();
       const target=root.querySelector(`[data-key="${key}"][data-delta="${delta}"]`);
       target?.focus({preventScroll:true});

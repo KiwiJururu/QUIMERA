@@ -27,7 +27,7 @@ const fake={
        const tables={campaigns,characters,campaign_members:campaigns.map(c=>({user_id:'u',campaign_id:c.id,role:'player'})),folders:[]};
        let rows=tables[table].filter(row=>Object.entries(filters).every(([k,v])=>k==='is_archived'||row[k]===v));
        if(!filters.id)rows=rows.filter(r=>!['mixed','unknown'].includes(r.id));
-       if(change){writes.push([table,change,filters]);rows=[{...rows[0],...change,id:filters.id||'created',updated_at:'v2'}]}
+       if(change){writes.push([table,change,filters]);rows=[{...rows[0],...change,campaign_id:filters.campaign_id||change.campaign_id,id:filters.id||'created',updated_at:'v'+(writes.length+1)}]}
        const data=window.simulateConflict&&change?null:(single?rows[0]:rows);
        return Promise.resolve({data:structuredClone(data)}).then(ok,bad);
      }};
