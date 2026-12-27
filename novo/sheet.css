@@ -59,5 +59,11 @@ input[type=checkbox]{width:20px;height:20px;margin:0;vertical-align:middle;accen
 @media(max-width:720px){
  nav{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:1px}
  nav button{grid-column:span 3;font-size:12px;padding:0;min-width:0}
- nav button:nth-child(n+5){grid-column:span 4}
+ nav button:nth-child(n+5){grid-column:span 3}
 }
+
+#itemEditor{scroll-margin-top:115px}
+#itemForm details{margin-bottom:12px}
+#itemCost,#bagNotice{margin:8px 0}
+#items p{white-space:pre-line}
+#itemForm label{font-size:14px}

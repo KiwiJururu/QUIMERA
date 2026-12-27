@@ -79,8 +79,11 @@ const NovoTests = (() => {
       bonus.push(...dice(config.shift));
     }
     const main=[20,12,10,8,6,4][Math.min(5,regress)];
-    const edge=Math.max(-2,Math.min(2,config.edge));
-    return {main,edge,bonus,attribute:d.a[config.attr]??0};
+    const loadPenalty=selected.some(x=>d.bag?.load===2
+      ?catalog.find(skill=>skill.name===x.name)?.family==='Físicas'
+      :d.bag?.load===1&&['Agilidade','Movimento'].includes(x.name));
+    const edge=Math.max(-2,Math.min(2,config.edge-Number(loadPenalty)));
+    return {main,edge,loadPenalty,bonus,attribute:d.a[config.attr]??0};
   }
   function roll(plan,cd,alucinado,random=Math.random){
     const die=n=>1+Math.floor(random()*n);

@@ -24,7 +24,7 @@ function openNovoSheet({character,campaign},client) {
       <header><a href="${esc(back)}">‹ ${esc(campaign.name)}</a>
         <button id="sync" aria-live="polite">Salvo</button></header>
       <section id="identity"></section><div id="message" role="status"></div>
-      <nav aria-label="Ficha">${['Resumo','Testes','Atributos','Vantagens','Poderes','Laços','Notas'].map(label=>
+      <nav aria-label="Ficha">${['Resumo','Testes','Atributos','Vantagens','Poderes','Inventário','Laços','Notas'].map(label=>
         `<button data-tab="${label}">${label}</button>`).join('')}</nav>
       <main></main>
       <footer>Novo Quimera · prévia de criação e recursos</footer>
@@ -182,8 +182,8 @@ function openNovoSheet({character,campaign},client) {
     return `<section><h2>Defesas</h2><div class="stats">
       <span><b>${d.ref??'—'}</b>REF</span><span><b>${d.rd}</b>RD</span><span><b>${d.rdm}</b>RDM</span></div>
       <details><summary>Ajustar defesas e equipamentos</summary>
-      <p>Confirme a base de REF do porte com o mestre. Somamos DES e PER. As reduções preservam frações.</p>
-      <form id="defense">${Object.entries({base:'REF base do porte',ref:'REF de equipamentos',rd:'RD de armadura',rdm:'RDM adicional'}).map(([k,label])=>
+      <p>Inventário já incluído · REF +${d.bag.ref}, RD +${d.bag.rd}, RDM +${d.bag.rdm}. Não repita esses bônus nos ajustes. Confirme a base de REF do porte com o mestre. Somamos DES e PER. As reduções preservam frações.</p>
+      <form id="defense">${Object.entries({base:'REF base do porte',ref:'REF adicional',rd:'RD adicional',rdm:'RDM adicional'}).map(([k,label])=>
         `<label>${label}<input name="${k}" type="number" step="1" value="${esc(sheet.defense?.[k]??(k==='base'?'':0))}"></label>`).join('')}
         <button class="primary">Salvar defesas</button></form></details>
       <details><summary>Aplicar dano</summary>
@@ -289,6 +289,7 @@ function openNovoSheet({character,campaign},client) {
     return `<section><h2>Montar teste</h2>
       <div class="pair"><label>Atributo<select id="attribute">${options(Object.entries(d.a).map(([k,n])=>[k,k+' ('+n+')']),config.attr)}</select></label>
       <label>CD opcional<input type="number" id="cd" placeholder="Sem CD" value="${esc(cd)}"></label></div>
+      ${p.loadPenalty?'<p class="effect">Revés por sobrecarga incluído na rolagem.</p>':''}
       <label>Vantagem após anulações<select id="edge">${options([[-2,'Revés extremo'],[-1,'Revés'],[0,'Normal'],[1,'Trunfo'],[2,'Trunfo extremo']],config.edge)}</select></label>
       ${config.selected.map((pick,i)=>{
         const skill=T.catalog.find(s=>s.name===pick.name);
@@ -487,17 +488,19 @@ function openNovoSheet({character,campaign},client) {
     });
   }
   const powers=powerPanel({root,esc,options,rules,tests:T,get:()=>sheet,changed,locked:()=>conflict});
+  const bag=bagPanel({root,esc,options,rules,get:()=>sheet,changed,locked:()=>conflict});
   function render(){
     const d=rules.stats(sheet),c=sheet.char;
     $('#identity').innerHTML=`<small>NOVO QUIMERA　 /　 NP ${d.level}</small>
       <h1>${esc(c.name)}</h1><div>${esc(c.origin)} · ${esc(c.size)}${c.player?' · '+esc(c.player):''}</div>`;
     root.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tab===tab));
-    $('main').innerHTML=tab==='Poderes'?powers.html(d):tab==='Laços'?bondsPanel():tab==='Vantagens'?perks(d):tab==='Resumo'?overview(d):tab==='Testes'?testPanel(d):tab==='Atributos'?attributes(d):
+    $('main').innerHTML=tab==='Inventário'?bag.html(d):tab==='Poderes'?powers.html(d):tab==='Laços'?bondsPanel():tab==='Vantagens'?perks(d):tab==='Resumo'?overview(d):tab==='Testes'?testPanel(d):tab==='Atributos'?attributes(d):
       `<section><label>Nome do personagem<input maxlength="160" id="name" value="${esc(c.name)}"></label>
         <label>Notas da campanha<textarea rows="10" id="notes">${esc(c.notes)}</textarea></label></section>`;
     $('main').onclick=null;
     if(tab==='Testes')bindTests(d);
     if(tab==='Vantagens')bindPerks();
+    if(tab==='Inventário')bag.bind();
     if(tab==='Poderes')powers.bind();
     if(tab==='Laços')bindBonds();
     if(tab==='Resumo')bindOverview();

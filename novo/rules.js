@@ -41,7 +41,7 @@ const QuimeraSystems = (() => {
     if (bonus && !['CON','FOR','DES'].includes(bonus)) throw Error('Escolha o atributo de Vigor.');
     return {
       quimeraSystem:'novo', char:{name,player,level:1,origin,size,bonus,trait,notes:'',pa:0},
-      attrs, resources:{}, creation:{extra:origin === 'Humano' ? 5 : 0}
+      attrs, items:[], money:startingMoney(1), resources:{}, creation:{extra:origin === 'Humano' ? 5 : 0}
     };
   }
   const mastery = n => [4,8,12,16].filter(v=>n>=v).length;
@@ -88,6 +88,54 @@ const QuimeraSystems = (() => {
     if(key==='ps' && stage(next,d.max.ps,sheet.extra?.ps)===3)delete sheet.reflex;
     if(key==='pv' && next===0 && d.current.pv>0)sheet.round=1;
   }
+  // Valores monetários armazenados em centavos. Nunca conceder dinheiro ao abrir ou subir de NP.
+  function startingMoney(np){
+    return 100*[1500,4500,12000,30000,75000][[4,7,12,17].filter(x=>np>=x).length];
+  }
+  function gunInfo(item,a={},size='Médio'){
+    const {barrel,bulk,power,caliber}=item;
+    const score=barrel+bulk+power+caliber;
+    const category=score<=6?1:score<=12?2:3;
+    const range=[0,15,30,60][barrel];
+    const penalty=[];
+    const need=(level,stat)=>level>1 && stat<4*(level-1);
+    if(need(power,a.FOR))penalty.push('Tranco de '+(power===3&&a.FOR<4?2:1)+' m. Recomponha a postura com 1 ação ou perca as reações.');
+    const heavy=need(bulk,a.CON??a.EXI)&&!['Grande','Enorme'].includes(size);
+    if(heavy)penalty.push('Metade do deslocamento. Sem apoio, firme por 1 ação ou sofra Revés e gaste +1 PD por disparo.');
+    if(need(barrel,Math.max(a.DES,a.PER)))penalty.push('Mire por 1 ação. Revés contra alvos em movimento.');
+    return {category,range,damage:(power+1)*caliber,heavy,penalty,magazines:[[1],[1,6,7,8],[1,4,5],[1,2,3]][category]};
+  }
+  function equipment(sheet,a){
+    const bag={weight:0,spaces:0,slots:4,rd:0,ref:0,rdm:0,block:0,heavy:false,warnings:[]};
+    for(const item of sheet.items||[]){
+      const wearing=item.equipped&&item.kind==='Armadura';
+      bag.weight+=item.weight*item.qty;
+      bag.spaces+=item.spaces*(item.qty-Number(wearing));
+      if(!item.equipped||item.state==='Quebrado')continue;
+      const damaged=item.state==='Avariado';
+      bag.rd+=damaged&&item.rd>0&&['Armadura','Escudo'].includes(item.kind)?Math.max(1,item.rd/2):item.rd;
+      bag.ref+=item.ref;
+      bag.rdm+=item.rdm;
+      bag.block+=item.block;
+      bag.slots+=item.slots*(damaged&&item.kind==='Mochila'?0.5:1);
+      if(item.escape)bag.warnings.push(item.name+' · '+(item.escape===2?'Regresso Extremo':'Regresso')+' no Dado de Fuga.');
+      if(item.kind==='Arma de fogo'){
+        const gun=gunInfo(item,a,sheet.char.size);
+        if(gun.heavy)bag.heavy=true;
+        bag.warnings.push(...gun.penalty.map(t=>item.name+' · '+t));
+      }
+      if(item.grade==='Pesada'&&sheet.char.size==='Pequeno')bag.warnings.push(item.name+' · Revés por porte Pequeno.');
+    }
+    bag.weight=Number(bag.weight.toFixed(4));
+    bag.spaces=Number(bag.spaces.toFixed(4));
+    const capacity=6+a.FOR+sizes[sheet.char.size][1];
+    bag.load=bag.weight>0&&bag.weight>capacity?(bag.weight>2*capacity?2:1):0;
+    if(bag.load===1&&a.FOR>=8)bag.load=0;
+    if(bag.spaces>bag.slots)bag.warnings.push('Faltam espaços no inventário.');
+    if(bag.load===1)bag.warnings.push('Sobrecarregado · −1,5 m, −1 no Dado de Fuga e Revés em Agilidade e Movimento.');
+    if(bag.load===2)bag.warnings.push('Sobrecarga extrema · meio deslocamento, Regresso Extremo na fuga, Revés físico e em reações. Desconte 1 PD por cena.');
+    return bag;
+  }
   function stats(sheet) {
     const {level,bonus,size} = sheet.char, a = {...sheet.attrs};
     if (bonus) a[bonus]++;
@@ -97,10 +145,10 @@ const QuimeraSystems = (() => {
     const current = {};
     for (const [key,value] of Object.entries(max))
       current[key] = value>0 ? Math.min(sheet.resources[key] ?? value,value) : null;
-    const defense=sheet.defense||{};
-    const ref=defense.base==null?null:defense.base+a.DES+a.PER+(defense.ref??0);
-    const rd=('EXI' in a?0:body/2)+armor+(defense.rd??0);
-    const rdm=('LIN' in a?0:(a.ESP+a.INT)/2)+(defense.rdm??0);
+    const bag=equipment(sheet,a),defense=sheet.defense||{};
+    const ref=defense.base==null?null:defense.base+a.DES+a.PER+(defense.ref??0)+bag.ref;
+    const rd=('EXI' in a?0:body/2)+armor+(defense.rd??0)+bag.rd;
+    const rdm=('LIN' in a?0:(a.ESP+a.INT)/2)+(defense.rdm??0)+bag.rdm;
     const state={},names={};
     for(const key of Object.keys(max)){
       const n=stage(current[key],max[key],sheet.extra?.[key]);
@@ -111,6 +159,7 @@ const QuimeraSystems = (() => {
     const critical=state.pv!=null && state.pv<=1;
     const hot=sheet.overheated || current.pd===0;
     const effects=Object.keys(a).filter(k=>a[k]<0).map(k=>attributes[k][1]+' ('+k+')');
+    effects.push(...bag.warnings);
     if(wounded)effects.push('Meio deslocamento e 1 Regresso em perícias físicas.');
     const loseAction=critical&&body<16;
     if(critical)effects.push((loseAction?'Uma ação a menos. ':'Maestria preserva a ação. ')+'Não pode gastar PD para forçar testes.');
@@ -119,8 +168,8 @@ const QuimeraSystems = (() => {
     if(state.pd!=null && state.pd<=2)effects.push('Reações custam +1 PD. Mais uma Vez indisponível.');
     if(state.pd!=null && state.pd<=1)effects.push('Revés em reações. Sem Aprimoramento ou Movimentar no Limite.');
     if(hot)effects.push('Superaquecimento até descansar. Após falha, CD 10 + margem de falha. Colapso por 1d6 rodadas.');
-    const movement=Math.max(1.5,(base+1.5*mastery(a.DES)-(a.DES<0?1.5:0))*(wounded?0.5:1));
-    return {ref,rd,rdm,state,names,effects,hot,actions:loseAction?2:3,a,max,current,level,imposition,stealth,armor,
+    const movement=Math.max(1.5,(base+1.5*mastery(a.DES)-(a.DES<0?1.5:0))*(wounded?0.5:1)*(bag.heavy?0.5:1)*(bag.load===2?0.5:1)-(bag.load===1?1.5:0));
+    return {bag,ref,rd,rdm,state,names,effects,hot,actions:loseAction?2:3,a,max,current,level,imposition,stealth,armor,
       limit:level<=5?8:level<=10?12:level<=15?16:18,
       left:1+level-Object.values(sheet.attrs).reduce((sum,n)=>sum+n,0),
       capacity:6+a.FOR+imposition, paLimit:6+2*level,
@@ -128,6 +177,6 @@ const QuimeraSystems = (() => {
       slots:Object.values(a).reduce((sum,n)=>sum+mastery(n),0)
     };
   }
-  return {stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
+  return {startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
 })();
 if (typeof module !== 'undefined') module.exports = QuimeraSystems;
