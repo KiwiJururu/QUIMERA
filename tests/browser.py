@@ -78,7 +78,7 @@ with sync_playwright() as pw:
     page.get_by_role('button',name='Reduzir Vida').click()
     page.wait_for_timeout(700)
     assert len(writes())==1 and writes()[0][1]['sheet']['resources']['pv']==7
-    assert writes()[0][2]=={'id':'new','campaign_id':'b','updated_at':'v1'}
+    assert writes()[0][2]=={'id':'new','campaign_id':'b','updated_at':'v1','is_archived':False}
     page.get_by_text('Atributos',exact=True).click()
     page.get_by_role('button',name='Aumentar Destreza').click()
     page.evaluate('window.simulateConflict=true')

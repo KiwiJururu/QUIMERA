@@ -58,7 +58,7 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261227000100_campaign_system.sql
           psql -v ON_ERROR_STOP=1 -f tests/database/check.sql
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4

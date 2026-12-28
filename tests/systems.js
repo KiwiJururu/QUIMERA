@@ -480,3 +480,11 @@ console.log('OK — marcador privado, cena, turnos, rodadas e isolamento por con
   assert(!C.has(powerUser,'Transbordando'));
   console.log('OK — Pressão, testes conjuntos/opostos, PD, finalização, progressão e concentração.');
 }
+
+// Timestamp formatting across PostgREST and Realtime must preserve microseconds.
+const syncCode=read('novo/sheet.js').split('  function version(value){')[1].split('  function receive(next){')[0];
+const compareStamp=vm.runInNewContext('function version(value){'+syncCode+'compare');
+assert.equal(compareStamp('2026-12-27T12:00:00.123456+00','2026-12-27T12:00:00.123456Z'),0);
+assert.equal(compareStamp('2026-12-27T12:00:00.123457Z','2026-12-27T12:00:00.123456+00:00'),1);
+assert.equal(compareStamp('2026-12-27 12:00:00.123455+00','2026-12-27T12:00:00.123456Z'),-1);
+console.log('OK — versões de sincronização com precisão de microssegundos.');

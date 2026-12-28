@@ -52,7 +52,7 @@ function openNovoSheet({character,campaign},client) {
       rules.resolve(campaign,{...record,sheet:snapshot});
       const {data,error:err}=await withTimeout(client.from('characters')
         .update({sheet:snapshot,level:snapshot.char.level,name:snapshot.char.name})
-        .eq('id',record.id).eq('campaign_id',campaign.id).eq('updated_at',record.updated_at)
+        .eq('id',record.id).eq('campaign_id',campaign.id).eq('updated_at',record.updated_at).eq('is_archived',false)
         .select('*').maybeSingle(),10000,'Tempo esgotado. Confira sua conexão.');
       if(err) throw err;
       if(!data){
@@ -78,7 +78,7 @@ function openNovoSheet({character,campaign},client) {
   }
   // PostgreSQL preserves microseconds; Date.parse alone drops the final three digits.
   function version(value){
-    const text=String(value||'');
+    const text=String(value||'').replace(' ','T').replace(/([+-]\d{2})$/,'$1:00');
     const match=text.match(/\.(\d+)(?:Z|[+-]\d\d(?::?\d\d)?)$/i);
     const time=Date.parse(text);
     if(!Number.isFinite(time))return null;
@@ -96,6 +96,11 @@ function openNovoSheet({character,campaign},client) {
       return;
     }
     if(conflict)return;
+    if(next.is_archived){
+      conflict=true;
+      error('Esta ficha foi arquivada. O salvamento está pausado.');
+      return;
+    }
     if(dirty || next.campaign_id!==campaign.id || next.sheet?.quimeraSystem!=='novo'){
       conflict=true;
       error('A ficha mudou em outro dispositivo. O salvamento foi pausado. Baixe o rascunho antes de reabrir a ficha salva.');
