@@ -1,7 +1,7 @@
 function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
   const P=powerRules(rules,tests,C),$=selector=>root.querySelector(selector);
   let notice='';
-  const pools=s=>[['live','Jogo · '+s.char.pa+' PA'],['creation','Criação · '+s.creation.extra+' PA extras']];
+  const pools=s=>[['live','Jogo · '+s.char.pa+' PA'],['creation','Criação · '+s.creation.extra+' PA']];
   const choices=(obj,suffix)=>Object.entries(obj).map(([name,n])=>[name,name+' · '+n+suffix]);
   const field=(name,label,value)=>`<label>${label}<input name="${name}" type="number" min="0" max="9999" step="1" value="${esc(value)}"></label>`;
   const area=(name,label,value)=>`<label>${label}<textarea rows="2" name="${name}">${esc(value)}</textarea></label>`;
@@ -178,7 +178,7 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
           if(s.powerDraft)return;
           s.powerDraft={index:item?index:-1,p:item?structuredClone(item):{
             name:'',nature:'',description:'',simple:0,tactical:0,tier:'Padrão',scale:'Pessoal',
-            mods:[],actions:1,pd:1,resource:'pd',round:'',pool:'live',mark:'',free:false
+            mods:[],actions:1,pd:1,resource:'pd',round:'',pool:!s.creation.closed&&s.creation.extra>0?'creation':'live',mark:'',free:false
           }};
           feedback('');changed();$('#workshop').scrollIntoView({block:'start'});return;
         }

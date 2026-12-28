@@ -77,3 +77,18 @@ A cópia não é um backup externo e não deve ser exposta pela API.
 - `tests/database` verifica migração, recuperação e permissões.
 - `tests/integration/start-local.sh` é exclusivo do GitHub Actions, com
   Supabase local descartável, Auth, REST, Realtime e concorrência.
+
+### Ajustes pós-publicação · etapa 15
+
+- PA de criação: orçamento editável no formulário de personagem/NPC/monstro,
+  com +5 automático para Humano. O PDF não define um valor-base universal;
+  começa em 0 e pode ser ajustado conforme a mesa. A reserva continua separada
+  dos PA de jogo, com indicação no Resumo e editor explícito do saldo restante
+  em Atributos durante a criação. Encerrar a criação preserva o saldo.
+- PV, PS e PD têm detalhes expansíveis no Resumo, com fórmulas, faixas,
+  marco atual e consequências cumulativas. Não altera cálculos nem decisões
+  de distribuição dos marcos que já estavam salvas.
+- Vantagens organizadas em atributo → grupo temático → vantagem, preservando
+  busca, filtros, aquisição, descompra, maestrias e Sorte.
+- Sem nova migração: a atualização reaproveita creation.extra das fichas Novo;
+  abrir uma ficha não recalcula esse valor e nenhum dado Clássico é alterado.

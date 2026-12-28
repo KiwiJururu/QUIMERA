@@ -1,6 +1,7 @@
 """Test the isolated preview in Chromium, in two tabs, no external page requests."""
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
+import os
 from playwright.sync_api import sync_playwright, expect
 
 dist = Path(__file__).resolve().parents[1] / "dist"
@@ -17,7 +18,7 @@ def serve(route):
         route.fulfill(status=404)
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch()
+    browser = pw.chromium.launch(executable_path=os.environ.get("QUIMERA_CHROMIUM") or None)
     ctx = browser.new_context(viewport={"width":390,"height":844}, accept_downloads=True)
     ctx.route("**/*",serve)
     master, player = ctx.new_page(), ctx.new_page()
@@ -70,11 +71,105 @@ with sync_playwright() as pw:
     expect(player.get_by_role("button",name="Notas",exact=True)).to_be_visible()
     player.get_by_role("button",name="Notas",exact=True).click()
     expect(player.locator("#notes")).to_have_value("Versão salva externa")
+    # Etapa 15 — consulta de status sem escrita, agrupamento hierárquico e orçamento.
+    player.get_by_role("button",name="Resumo",exact=True).click()
+    def fixture(p):
+        return p.evaluate('JSON.parse(localStorage.getItem("quimera-preview-fixture-v1"))')
+    saved_before=fixture(player)
+    expect(player.locator(".learning-summary")).to_contain_text("Criação · restante")
+    player.locator('[data-status-detail=pv] summary').click()
+    expect(player.locator('[data-status-detail=pv]')).to_contain_text("1 Regresso em perícias físicas")
+    expect(player.locator('[data-status-detail=pv] .current-stage')).to_contain_text("Saudável")
+    player.locator('[data-status-detail=ps] summary').click()
+    expect(player.locator('[data-status-detail=ps]')).to_contain_text("Reflexo Mental")
+    player.locator('[data-status-detail=pd] summary').click()
+    expect(player.locator('[data-status-detail=pd]')).to_contain_text("Superaquecimento")
+    assert saved_before==fixture(player)
+    player.get_by_role("button",name="Vantagens",exact=True).click()
+    assert player.locator("[data-perk-attr]").count()==8
+    assert player.locator("[data-perk-attr=CON] [data-group]").count()==4
+    assert player.locator("[data-perk-attr=LIN]").count()==0
+    player.locator("[data-perk-attr=CON] > summary").click()
+    player.locator('[data-group="Dama de Aço"] > summary').click()
+    expect(player.get_by_text("Luta no Chão",exact=True)).to_be_visible()
+    player.locator("#perkSearch").fill("Ataque Poderoso")
+    expect(player.get_by_text("Ataque Poderoso",exact=True)).to_be_visible()
+    assert player.locator("[data-perk-attr]").count()==1
+    player.locator("#perkSearch").fill("")
+    expect(player.get_by_text("Luta no Chão",exact=True)).to_be_visible()
+    player.locator("#tree").select_option("DES")
+    assert player.locator("[data-perk-attr]").count()==1
+    assert player.locator("[data-perk-attr=DES] [data-group]").count()==4
+    player.locator("#tree").select_option("ALL")
+    # New sheet: entering a budget does not modify any pre-existing row.
+    visit(player,"/?campaign=demo-novo")
+    player.locator("#newPlayerChar").click()
+    player.locator("#charName").fill("Teste orçamento")
+    player.locator("#creationPA").fill("10")
+    expect(player.locator("#creationPAHint")).to_contain_text("15 PA")
+    player.locator("#origin").select_option("Espírito")
+    expect(player.locator("#creationPAHint")).to_contain_text("10 PA")
+    player.locator("#origin").select_option("Humano")
+    expect(player.locator("#creationPAHint")).to_contain_text("15 PA")
+    player.locator("#saveChar").click()
+    expect(player.locator("#identity")).to_contain_text("Teste orçamento")
+    new_id=parse_qs(urlparse(player.url).query)["id"][0]
+    def new_sheet():
+        return next(c["sheet"] for c in fixture(player)["characters"] if c["id"]==new_id)
+    assert new_sheet()["creation"]["extra"]==15
+    assert new_sheet()["char"]["pa"]==0
+    player.get_by_role("button",name="Gerenciar PA e atributos").click()
+    player.locator("#creationRemaining").fill("12")
+    player.get_by_role("button",name="Salvar saldo").click()
+    expect(player.locator("#sync")).to_have_text("Salvo ✓")
+    assert new_sheet()["creation"]["extra"]==12
+    assert new_sheet()["char"]["pa"]==0
+    player.reload()
+    expect(player.locator(".learning-summary")).to_contain_text("12")
+    player.get_by_role("button",name="Atributos",exact=True).click()
+    expect(player.locator("#creationRemaining")).to_have_value("12")
+    player.get_by_role("button",name="Testes",exact=True).click()
+    expect(player.locator("#pool")).to_have_value("creation")
+    player.locator("[data-buy]").first.click()
+    expect(player.locator("#sync")).to_have_text("Salvo ✓")
+    assert new_sheet()["creation"]["extra"]==10 and new_sheet()["char"]["pa"]==0
+    player.locator("[data-refund]").first.click()
+    expect(player.locator("#sync")).to_have_text("Salvo ✓")
+    assert new_sheet()["creation"]["extra"]==12
+    player.get_by_role("button",name="Atributos",exact=True).click()
+    # Turn the base two points into 4 CON using two negative FOR points.
+    for _ in range(2):
+        player.locator('[data-key=FOR][data-delta="-1"]').click()
+    for _ in range(4):
+        player.locator('[data-key=CON][data-delta="1"]').click()
+    player.get_by_role("button",name="Vantagens",exact=True).click()
+    player.locator("[data-perk-attr=CON] > summary").click()
+    player.locator('[data-group="Dama de Aço"] > summary').click()
+    player.locator('[data-group="Dama de Aço"] .skill').first.locator("[data-perk]").click()
+    expect(player.locator("#sync")).to_have_text("Salvo ✓")
+    assert len(new_sheet()["advantages"])==1 and new_sheet()["creation"]["extra"]==12
+    expect(player.locator('[data-group="Dama de Aço"] [data-undo]')).to_be_visible()
+    player.locator("#mine").check()
+    assert player.locator("[data-perk-attr]").count()==1
+    expect(player.get_by_text("Luta no Chão",exact=True)).to_be_visible()
+    player.locator('[data-group="Dama de Aço"] [data-undo]').click()
+    expect(player.locator("#sync")).to_have_text("Salvo ✓")
+    assert new_sheet()["advantages"]==[]
+    player.locator("#mine").uncheck()
+    # All previously existing rows must remain byte-for-byte equal to our checkpoint.
+    existing=fixture(player)["characters"]
+    assert all(next(c for c in existing if c["id"]==old["id"])==old for old in saved_before["characters"])
+    visit(player,"/ficha?id=demo-lia")
     # Reopen every tab on mobile/tablet/desktop and check for horizontal overflow.
     for width in (320,360,390,768,1280):
         player.set_viewport_size({"width":width,"height":844})
         for label in ("Resumo","Testes","Atributos","Vantagens","Poderes","Inventário","Laços","Notas"):
             player.get_by_role("button",name=label,exact=True).click()
+            if label=="Resumo":
+                if player.locator("[data-status-detail]").first.get_attribute("open") is None: player.locator("[data-status-detail] > summary").first.click()
+            elif label=="Vantagens":
+                if player.locator("[data-perk-attr=CON]").get_attribute("open") is None: player.locator("[data-perk-attr=CON] > summary").click()
+                if player.locator('[data-group="Dama de Aço"]').get_attribute("open") is None: player.locator('[data-group="Dama de Aço"] > summary').click()
             assert player.evaluate("document.documentElement.scrollWidth") <= width+1, (width,label)
     visit(player,"/ficha?id=demo-renan")
     expect(player.locator("#attrs input").first).to_be_visible()

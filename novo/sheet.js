@@ -11,7 +11,7 @@ function openNovoSheet({character,campaign},client) {
   let tab='Resumo', dirty=false, busy=false, conflict=false, timeout, revision=0, pending, checking=false, live=false;
   let lastRoll = '';
   const labels={pv:'Vida',ps:'Sanidade',pd:'Desgaste'};
-  const formula={pv:'6 + 2 × corpo + 2 × NP',ps:'6 + energia + INT + NP',pd:'6 + corpo + energia + NP'};
+  const openStatus=new Set();
   const back = new URL('/',location.origin);
   back.searchParams.set('campaign',campaign.id);
   const query = new URLSearchParams(location.search);
@@ -306,19 +306,37 @@ function openNovoSheet({character,campaign},client) {
       changed();
     });
   }
+  function detailStatus(d,k){
+    const info=rules.resourceDetails(sheet,d,k);
+    return `<details class="status-detail" data-status-detail="${k}" ${openStatus.has(k)?'open':''}>
+      <summary aria-label="Detalhes de ${labels[k]} (${k.toUpperCase()})"><span class="status-bubble" aria-hidden="true">ⓘ</span> Detalhes de ${k.toUpperCase()}</summary>
+      <div class="status-content">
+        <div class="status-calculation"><strong>Máximo: ${d.max[k]}</strong><p>${info.formula} = ${info.math} = ${d.max[k]}</p></div>
+        <p><strong>Marco atual:</strong> ${d.state[k]==null?'A definir':d.state[k]+' · '+d.names[k]}</p>
+        <p>Os efeitos de perda de marcos são cumulativos.</p>
+        ${info.stages.map(m=>`<div class="status-stage ${m.current?'current-stage':m.active?'active-stage':''}">
+          <div><strong>${m.n} · ${m.name}</strong><small>${m.range==='—'?'Sem faixa inteira':m.range+' '+k.toUpperCase()} ${m.current?' · Atual':m.active?' · Em efeito':''}</small></div>
+          <p>${m.text}</p></div>`).join('')}
+        ${info.pending?`<p class="effect">Marco em ${info.pending} ${k.toUpperCase()} a definir. Ajuste em Estado atual → Distribuição dos marcos.</p>`:''}
+        ${d.current[k]===null?'<p class="effect">Máximo não positivo; confirme com o mestre.</p>':''}
+        ${k==='pd'&&d.hot&&d.state.pd!==0?'<p class="effect">Superaquecimento ainda ativo até confirmar descanso curto.</p>':''}
+      </div></details>`;
+  }
+  function learningSummary(d){
+    return `<section class="learning-summary"><h2>Aprendizado (PA)</h2>
+      <div class="pa-grid"><div><small>Criação · restante</small><b>${sheet.creation.extra}</b><small>${sheet.creation.closed?'Criação encerrada':'Criação aberta'}</small></div>
+      <div><small>Jogo</small><b>${sheet.char.pa} <small>/ ${d.paLimit}</small></b><small>Para evoluir NP e habilidades</small></div></div>
+      <button id="goLearning" data-tab="Atributos">Gerenciar PA e atributos</button></section>`;
+  }
   function overview(d){
     const c=sheet.char;
-    return `<section><h2>Recursos</h2>${Object.keys(labels).map(k=>`
-      <div class="row">
+    return `<section><h2>Status</h2>${Object.keys(labels).map(k=>`
+      <div class="resource-card"><div class="row">
         <div class="grow"><strong>${labels[k]}</strong> <small>/ ${d.max[k]} ${k.toUpperCase()}</small>
         ${d.current[k]===null?'':`<progress class="${k}" max="${d.max[k]}" value="${d.current[k]}" aria-label="${labels[k]}"></progress><small>${d.names[k]}</small>`}</div>
         ${d.current[k]===null?'A definir':counter(k,d.current[k],0,d.max[k],labels[k])}
-      </div>`).join('')}
-      <details><summary>Como foi calculado?</summary>
-      <p>Corpo = ${d.a.CON??d.a.EXI} (${'CON' in d.a?'CON':'EXI'}) · Energia = ${d.a.ESP??d.a.LIN} (${'ESP' in d.a?'ESP':'LIN'})</p>
-      ${Object.keys(labels).map(k=>`<p>${k.toUpperCase()} = ${formula[k]} = ${d.max[k]}</p>`).join('')}
-      <p>Ajuste os valores atuais com − e +. Máximos iguais ou inferiores a zero aguardam definição do mestre.</p>
-      </details></section>
+      </div>${detailStatus(d,k)}</div>`).join('')}
+      </section>${learningSummary(d)}
       ${combat.html(d)}${defenses(d)}${conditionPanel(d)}<section><h2>Movimento e porte</h2><p>${d.actions} ações por turno antes de outros efeitos.</p>
         <div class="stats"><span><b>${d.movement.toLocaleString('pt-BR')} m</b>Deslocamento</span><span><b>${d.capacity}</b>Carga</span><span><b>${d.armor}</b>RD de porte</span></div>
         <p>Imposição ${d.imposition} · Furtividade ${d.stealth}</p></section>
@@ -326,7 +344,7 @@ function openNovoSheet({character,campaign},client) {
       ${c.origin==='Experimento'?`<p>Base ${'LIN' in d.a?'extraterrestre':'terrestre'}</p>`:''}
       ${c.trait?`<p>${esc(c.trait)}</p>`:''}
       ${c.bonus?`<p>Vigor aplicado em ${esc(c.bonus)}.</p>`:''}
-      ${sheet.creation.extra?`<p>+${sheet.creation.extra} PA de criação, separados dos PA de jogo.</p>`:''}</section>`;
+      </section>`;
   }
   function attributes(d){
     return `<section><h2>Distribuir pontos</h2>
@@ -346,7 +364,13 @@ function openNovoSheet({character,campaign},client) {
       <section><h2>Teste puro</h2><p>Role 1d20 + atributo. Nenhum recurso será gasto.</p>
         <div class="dice">${Object.keys(d.a).map(k=>`<button data-roll="${k}">${k}</button>`).join('')}</div>
         <output>${esc(lastRoll)}</output></section>
-      <section><h2>Aprendizado</h2><div class="row"><strong>PA de jogo / ${d.paLimit}</strong>
+      <section id="learning"><h2>Aprendizado (PA)</h2>
+        <div class="row"><div class="grow"><strong>PA de criação</strong><small class="block-label">Saldo restante · ${sheet.creation.closed?'criação encerrada':'criação aberta'}</small></div><b class="pa-value">${sheet.creation.extra}</b></div>
+        ${sheet.creation.closed?'<p>Reabra a criação acima apenas se precisar corrigir o saldo.</p>':`<form id="creationBalance">
+          <label for="creationRemaining">Corrigir saldo de criação conforme a mesa</label>
+          <div class="pa-edit"><input id="creationRemaining" type="number" min="0" step="1" inputmode="numeric" required value="${sheet.creation.extra}"><button type="submit">Salvar saldo</button></div>
+          <p>Informe os PA restantes, sem somar outra vez o bônus de Humano ou os PA já gastos. As compras e reembolsos existentes são mantidos.</p></form>`}
+        <div class="row"><strong>PA de jogo / ${d.paLimit}</strong>
         ${counter('pa',sheet.char.pa,0,d.paLimit,'PA')}</div>
         <button class="primary" id="advance" ${sheet.char.pa<d.paLimit||d.level>=20?'disabled':''}>
         ${d.level>=20?'Nível máximo':`Subir para NP ${d.level+1} · ${d.paLimit} PA`}</button>
@@ -382,7 +406,7 @@ function openNovoSheet({character,campaign},client) {
     weapon=item;range='normal';support=false;moving=false;
   }
   const config={selected:[],attr:'DES',shift:0,edge:0};
-  let pool='live', search='', owned=false, cd='', result='';
+  let pool=!sheet.creation.closed&&sheet.creation.extra>0?'creation':'live', search='', owned=false, cd='', result='';
   const normalized=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const options=(pairs,value)=>pairs.map(([k,v])=>`<option value="${k}" ${k===value?'selected':''}>${v}</option>`).join('');
   const steps=Array.from({length:11},(_,i)=>[i-5,i===5?'Sem ajuste':i<5?`${5-i} Regresso(s)`:`+${i-5} Progresso(s)`]);
@@ -437,7 +461,7 @@ function openNovoSheet({character,campaign},client) {
       <p>Escolha até duas perícias treinadas abaixo. A rolagem fica neste dispositivo.</p>
     </section>
     <section><h2>Perícias</h2>
-      <label>Pagamento<select id="pool">${options([['live','Jogo · '+sheet.char.pa+' PA'],['creation','Criação · '+sheet.creation.extra+' PA extras']],pool)}</select></label>
+      <label>Pagamento<select id="pool">${options([['live','Jogo · '+sheet.char.pa+' PA'],['creation','Criação · '+sheet.creation.extra+' PA']],pool)}</select></label>
       <input type="search" id="search" aria-label="Buscar perícias" placeholder="Buscar nome ou aplicação" value="${esc(search)}">
       <label><input type="checkbox" id="owned" ${owned?'checked':''}> Apenas treinadas</label>
       <p id="feedback" role="status"></p><div id="catalog"></div></section>`;
@@ -549,7 +573,8 @@ function openNovoSheet({character,campaign},client) {
     };
   }
   const V=advantageRules(NovoCatalog,rules);
-  let tree='ALL', filter='', onlyMine=false, fund='live', luckSource='';
+  let tree='ALL', filter='', onlyMine=false, fund=!sheet.creation.closed&&sheet.creation.extra>0?'creation':'live', luckSource='';
+  const openPerkAttrs=new Set(),openPerkGroups=new Set();
   function perks(d){
     const keys=Object.keys(d.a);
     const available=keys.filter(k=>V.free(sheet,k)>0);
@@ -564,8 +589,7 @@ function openNovoSheet({character,campaign},client) {
     </section>
     <section><h2>Vantagens</h2>
       <p>A primeira de cada grupo usa um espaço. Cada outra no mesmo grupo também custa 4 PA. Sorte aceita qualquer espaço livre.</p>
-      ${'EXI' in d.a?'<p>Existência ainda não tem grupos próprios no PDF.</p>':''}
-      <label>Grupo por atributo<select id="tree">${options([['ALL','Todos'],...keys.map(k=>[k,rules.attributes[k][0]]),['SORTE','Sorte']],tree)}</select></label>
+      <label>Filtrar atributo<select id="tree">${options([['ALL','Todos'],...keys.map(k=>[k,rules.attributes[k][0]]),['SORTE','Sorte']],tree)}</select></label>
       <div class="pair"><label>Reserva<select id="fund">${options([['live','Jogo · '+sheet.char.pa+' PA'],['creation','Criação · '+sheet.creation.extra+' PA']],fund)}</select></label>
       <label>Espaço de Sorte<select id="source">${options(available.length?available.map(k=>[k,k+' · '+V.free(sheet,k)]):[['','Sem espaço']],luckSource)}</select></label></div>
       ${hasNumber?`<label>Número da Sorte<select id="lucky">${options([['','Não guardado'],...Array.from({length:18},(_,i)=>[i+2,i+2])],sheet.luckyNumber??'')}</select></label>`:''}
@@ -575,30 +599,53 @@ function openNovoSheet({character,campaign},client) {
       ${V.owned(sheet).some(x=>x.used)?'<button id="sceneReset">Renovar usos por cena</button>':''}
       <div id="perks"></div></section>`;
   }
+  function rememberPerks(){
+    root.querySelectorAll('#perks details[data-perk-attr],#perks details[data-group]').forEach(el=>{
+      if(el.dataset.forced==='true')return;
+      const attr=el.dataset.perkAttr,key=attr??el.dataset.group,set=attr!=null?openPerkAttrs:openPerkGroups;
+      if(el.open)set.add(key);else set.delete(key);
+    });
+  }
   function drawPerks(){
+    rememberPerks();
+    const d=rules.stats(sheet),keys=[...Object.keys(d.a),'SORTE'];
     let count=0;
-    const html=NovoCatalog.catalog.map(g=>{
-      if((tree!=='ALL'&&tree!==g.key)||(g.key!=='SORTE'&&!(g.key in sheet.attrs)))return '';
-      const cards=V.entries.map((item,i)=>{
-        if(item.group!==g.name)return '';
-        const receipt=V.owned(sheet).find(p=>p.id===item.id);
-        if(onlyMine&&!receipt)return '';
-        if(!normalized([item.group,item.name,item.text,item.type].join(' ')).includes(normalized(filter)))return '';
-        count++;
-        const source=g.key==='SORTE'?luckSource:g.key;
-        const cost=V.price(sheet,item);
-        const blocked=!source||V.free(sheet,source)<1?'Sem espaço':T.balance(sheet,fund)<cost?'PA insuficiente':'';
-        return `<div class="skill"><strong>${esc(item.name)}</strong> <small>${item.type||'Tipo não informado'}</small>
-          <p>${esc(item.text)}</p>
-          ${receipt&&/vez por cena/i.test(item.text)?`<button data-scene-use="${i}" aria-pressed="${!!receipt.used}">${receipt.used?'Usada nesta cena':'Marcar uso'}</button>`:''}
-          ${receipt?`<button data-undo="${i}">Desfazer · ${receipt.source} · ${receipt.cost} PA</button>`:
-          `<button data-perk="${i}" ${blocked?'disabled':''}>${blocked||'Adquirir'} · ${cost} PA</button>`}</div>`;
+    const searching=!!filter.trim()||onlyMine;
+    const html=keys.filter(key=>tree==='ALL'||tree===key).map(key=>{
+      const name=key==='SORTE'?'Sorte':rules.attributes[key][0];
+      const groups=NovoCatalog.catalog.filter(g=>g.key===key);
+      let matches=0;
+      const content=groups.map(g=>{
+        const cards=V.entries.map((item,i)=>{
+          if(item.group!==g.name)return '';
+          const receipt=V.owned(sheet).find(p=>p.id===item.id);
+          if(onlyMine&&!receipt)return '';
+          if(!normalized([name,key,item.group,item.name,item.text,item.type].join(' ')).includes(normalized(filter.trim())))return '';
+          count++;matches++;
+          const source=g.key==='SORTE'?luckSource:g.key;
+          const cost=V.price(sheet,item);
+          const blocked=!source||V.free(sheet,source)<1?'Sem espaço':T.balance(sheet,fund)<cost?'PA insuficiente':'';
+          return `<div class="skill perk-card"><strong>${esc(item.name)}</strong> <small>${esc(item.type||'Tipo não informado')}</small>
+            <p>${esc(item.text)}</p>
+            ${receipt&&/vez por cena/i.test(item.text)?`<button data-scene-use="${i}" aria-pressed="${!!receipt.used}">${receipt.used?'Usada nesta cena':'Marcar uso'}</button>`:''}
+            ${receipt?`<button data-undo="${i}">Desfazer · ${receipt.source} · ${receipt.cost} PA</button>`:
+            `<button data-perk="${i}" ${blocked?'disabled':''}>${blocked||'Adquirir'} · ${cost} PA</button>`}</div>`;
+        }).join('');
+        if(!cards)return '';
+        const n=V.owned(sheet).filter(p=>p.group===g.name).length;
+        return `<details class="perk-group" data-group="${esc(g.name)}" data-forced="${searching}" ${searching||openPerkGroups.has(g.name)?'open':''}>
+          <summary><span>${esc(g.name)}</span><small>${n}/${g.items.length} adquiridas</small></summary>${cards}</details>`;
       }).join('');
-      if(!cards)return '';
-      const n=V.owned(sheet).filter(p=>p.group===g.name).length;
-      return `<details data-group="${esc(g.name)}" ${filter||onlyMine?'open':''}><summary>${g.key} · ${esc(g.name)} (${n}/3)</summary>${cards}</details>`;
+      if(!matches&&(searching||groups.length))return '';
+      const total=groups.reduce((n,g)=>n+g.items.length,0);
+      const acquired=V.owned(sheet).filter(p=>groups.some(g=>p.group===g.name)).length;
+      const forced=searching||tree!=='ALL';
+      const slots=key==='SORTE'?'Usa espaço livre de outro atributo':`${d.a[key]} · ${V.free(sheet,key)} espaço(s) livre(s)`;
+      return `<details class="perk-attribute" data-perk-attr="${key}" data-forced="${forced}" ${forced||openPerkAttrs.has(key)?'open':''}>
+        <summary><span><strong>${esc(name)}</strong><small>${esc(slots)}</small></span><small>${acquired}/${total} adquiridas</small></summary>
+        ${content||'<p>O PDF ainda não apresenta grupos próprios para este atributo.</p>'}</details>`;
     }).join('');
-    $('#perks').innerHTML=`<p>${count} vantagens encontradas</p>`+html;
+    $('#perks').innerHTML=`<p aria-live="polite">${count} vantagem(ns) encontrada(s)</p>`+(html||'<p>Nenhuma vantagem corresponde aos filtros.</p>');
   }
   function bindPerks(){
     drawPerks();
@@ -637,7 +684,7 @@ function openNovoSheet({character,campaign},client) {
       }catch(err){alert(err.message);return}
       changed();
       const group=Array.from(root.querySelectorAll('[data-group]')).find(el=>el.dataset.group===item.group);
-      if(group)group.open=true;
+      if(group){group.open=true;group.closest('[data-perk-attr]').open=true;}
     };
   }
   function bondsPanel(){
@@ -686,6 +733,10 @@ function openNovoSheet({character,campaign},client) {
     selectWeapon(item);tab='Testes';config.attack=C.weaponMode(item);result='';render();$('nav').scrollIntoView();
   },root,esc,options,rules,get:()=>sheet,changed,locked:()=>conflict});
   function render(){
+    root.querySelectorAll('[data-status-detail]').forEach(el=>{
+      if(el.open)openStatus.add(el.dataset.statusDetail);else openStatus.delete(el.dataset.statusDetail);
+    });
+    rememberPerks();
     const d=rules.stats(sheet),c=sheet.char;
     $('#identity').innerHTML=`<small>NOVO QUIMERA　 /　 NP ${d.level}</small>
       <h1>${esc(c.name)}</h1><div>${esc(c.origin)} · ${esc(c.size)}${c.player?' · '+esc(c.player):''}</div>`;
@@ -700,6 +751,14 @@ function openNovoSheet({character,campaign},client) {
     if(tab==='Poderes')powers.bind();
     if(tab==='Laços')bindBonds();
     if(tab==='Resumo'){bindOverview();combat.bind()}
+    if(tab==='Atributos'&&$('#creationBalance'))$('#creationBalance').onsubmit=e=>{
+      e.preventDefault();
+      if(conflict)return;
+      const value=$('#creationRemaining').valueAsNumber;
+      if(value===sheet.creation.extra)return;
+      if(!confirm('Corrigir o saldo restante de PA de criação para '+value+'? As compras não serão alteradas.'))return;
+      try{rules.adjustCreationPA(sheet,value);changed()}catch(e){alert(e.message)}
+    };
     if(tab==='Notas'){
       $('#notes').readOnly=conflict;
       $('#name').readOnly=conflict;
@@ -718,7 +777,7 @@ function openNovoSheet({character,campaign},client) {
     if(!button || button.disabled)return;
     const {tab:next,key,delta,roll}=button.dataset;
     const d=rules.stats(sheet);
-    if(next){config.attack='';tab=next;result='';lastTest=null;lastRoll='';render();return}
+    if(next){config.attack='';tab=next;result='';lastTest=null;lastRoll='';render();if(button.id==='goLearning')$('#learning')?.scrollIntoView({block:'start'});return}
     if(roll){
       if(roll==='PER'&&d.state.ps!=null&&d.state.ps<=2){$('output').textContent='Teste secreto. Peça ao mestre para rolar.';return}
       const r=T.roll({main:20,edge:0,bonus:[],attribute:d.a[roll],pressure:[0,4,6,8][Math.min(3,sheet.pressure||0)]},null,d.state.ps!=null&&d.state.ps<=1);

@@ -128,16 +128,28 @@ function newOriginFields(){
     <div class="field" id="bonusField"><label for="vigor">Vigor de Outro Mundo (+1)</label>
       <select id="vigor"><option>CON</option><option>FOR</option><option>DES</option></select></div>
     <div class="field" id="traitField"><label for="trait">Traços e limitações</label>
-      <textarea id="trait" rows="2"></textarea></div>`;
+      <textarea id="trait" rows="2"></textarea></div>
+    <div class="field"><label for="creationPA">PA de criação (base da mesa)</label>
+      <input id="creationPA" type="number" min="0" step="1" value="0" inputmode="numeric">
+      <small id="creationPAHint" class="muted"></small></div>`;
 }
 function bindOrigin(){
   $('#size').value = 'Médio';
+  const budgetHint=()=>{
+    const base=$('#creationPA').valueAsNumber,origin=$('#origin').value;
+    try{
+      const total=QuimeraSystems.creationBudget(origin,base);
+      $('#creationPAHint').textContent='Total disponível: '+total+' PA'+(origin==='Humano'?' (inclui +5 de Humano)':'')+'. Informe o valor combinado com o mestre.';
+    }catch(e){$('#creationPAHint').textContent=e.message;}
+  };
+  $('#creationPA').addEventListener('input',budgetHint);
   $('#origin').onchange = ()=>{
     const origin = $('#origin').value;
     $('#originHint').textContent = QuimeraSystems.origins[origin];
     $('#baseField').classList.toggle('hidden',origin !== 'Experimento');
     $('#bonusField').classList.toggle('hidden',origin !== 'Neohumano');
     $('#traitField').classList.toggle('hidden',!['Experimento','Encarnado'].includes(origin));
+    budgetHint();
   };
   $('#origin').onchange();
 }
@@ -233,7 +245,7 @@ function createCharacter(kind){
     if(!generator)return;
     try{
       const base=QuimeraSystems.create($('#charName').value.trim()||'Sem nome','',$('#origin').value,$('#size').value,
-        $('#base').value==='Extraterrestre',$('#vigor').value,$('#traitField').classList.contains('hidden')?'':$('#trait').value);
+        $('#base').value==='Extraterrestre',$('#vigor').value,$('#traitField').classList.contains('hidden')?'':$('#trait').value,$('#creationPA').valueAsNumber);
       const tool=novoGenerator(QuimeraSystems,NovoTests),requested=$('#npcProfile').value;
       if(requested==='Aleatório'&&!chosenProfile){
         const names=Object.keys(tool.profiles);
@@ -249,7 +261,7 @@ function createCharacter(kind){
     }catch(e){draft=null;$('#npcPreview').textContent=e.message;btn.disabled=true}
   }
   if(generator){
-    const inputs=['npcProfile','npcNP','npcPA','origin','size','base','vigor','trait'];
+    const inputs=['npcProfile','npcNP','npcPA','origin','size','base','vigor','trait','creationPA'];
     inputs.forEach(k=>{const el=$('#'+k);if(el)el.addEventListener(el.tagName==='SELECT'?'change':'input',()=>{
       if(k==='npcProfile')chosenProfile=null;
       buildDraft();
@@ -263,9 +275,11 @@ function createCharacter(kind){
     if(!name)return toast('Digite um nome.');
     const player=isPlayer?$('#playerName').value.trim():'';
     if(!isPlayer&&currentRole!=='master')return;
-    const sheet=generator?structuredClone(draft):novo?QuimeraSystems.create(name,player,$('#origin').value,$('#size').value,
+    let sheet;
+    try{sheet=generator?structuredClone(draft):novo?QuimeraSystems.create(name,player,$('#origin').value,$('#size').value,
       $('#base').value==='Extraterrestre',$('#vigor').value,
-      $('#traitField').classList.contains('hidden')?'':$('#trait').value):defaultSheet(name,player);
+      $('#traitField').classList.contains('hidden')?'':$('#trait').value,$('#creationPA').valueAsNumber):defaultSheet(name,player);
+    }catch(error){return toast(error.message);}
     if(generator){if(!sheet)return;sheet.char.name=name;}
     const payload={campaign_id:selected.id,owner_user_id:isPlayer?user.id:null,
       folder_id:isPlayer?null:($('#charFolder').value||null),kind,name,

@@ -37,7 +37,20 @@ const QuimeraSystems = (() => {
     PER:['Percepção','Desatento'], CAR:['Carisma','Antipático'],
     ESP:['Espírito','Desalmado'], LIN:['Linhagem','Degenerado']
   };
-  function create(name, player, origin, size, alien, vigor, trait) {
+  function creationBudget(origin,base=0){
+    const total=base+(origin==='Humano'?5:0);
+    if(!Number.isSafeInteger(base)||base<0||!Number.isSafeInteger(total))
+      throw Error('Informe um orçamento de criação inteiro e não negativo.');
+    return total;
+  }
+  // Ajuste explícito do saldo restante, não do orçamento original nem do histórico.
+  function adjustCreationPA(s,value){
+    if(s.quimeraSystem!=='novo'||!s.creation||s.creation.closed)
+      throw Error('Reabra a criação para corrigir o saldo.');
+    if(!Number.isSafeInteger(value)||value<0)throw Error('Informe um saldo inteiro e não negativo.');
+    s.creation.extra=value;
+  }
+  function create(name, player, origin, size, alien, vigor, trait, creationPA=0) {
     if (!Object.hasOwn(origins,origin) || !Object.hasOwn(sizes,size)) throw Error('Escolha origem e porte.');
     const body = origin === 'Espírito' ? 'EXI' : 'CON';
     const energy = origin === 'Alienígena' || (origin === 'Experimento' && alien) ? 'LIN' : 'ESP';
@@ -46,7 +59,7 @@ const QuimeraSystems = (() => {
     if (bonus && !['CON','FOR','DES'].includes(bonus)) throw Error('Escolha o atributo de Vigor.');
     return {
       quimeraSystem:'novo', char:{name,player,level:1,origin,size,bonus,trait,notes:'',pa:0},
-      attrs, items:[], money:startingMoney(1), resources:{}, creation:{extra:origin === 'Humano' ? 5 : 0}
+      attrs, items:[], money:startingMoney(1), resources:{}, creation:{extra:creationBudget(origin,creationPA)}
     };
   }
   const mastery = n => [4,8,12,16].filter(v=>n>=v).length;
@@ -68,6 +81,38 @@ const QuimeraSystems = (() => {
       if(extra!=='last')return null;
     }
     return value<=second?2:3;
+  }
+  // Referência do PDF, pp. 11–14. Consulta sem modificar a ficha.
+  function resourceDetails(s,d,key){
+    if(!Object.hasOwn(stages,key))throw Error('Status inválido.');
+    const spirit='EXI' in d.a,body=spirit?'EXI':'CON',energy='LIN' in d.a?'LIN':'ESP';
+    const formulas={pv:`6 + (2 × ${body}) + (2 × NP)`,ps:`6 + ${energy} + INT + NP`,pd:`6 + ${body} + ${energy} + NP`};
+    const math={pv:`6 + (2 × ${d.a[body]}) + (2 × ${d.level})`,ps:`6 + ${d.a[energy]} + ${d.a.INT} + ${d.level}`,pd:`6 + ${d.a[body]} + ${d.a[energy]} + ${d.level}`};
+    const effects={
+      pv:[spirit?'Dissipação: teste 1d20 + Compostura contra CD 10 + estágio. Sobreviver gera uma Fissura Espiritual.':
+        'Morrendo: teste 1d20 + Fortitude contra CD 10 + estágio. Estabilizar com sucesso deixa 1 PV e gera um Ferimento.',
+        (d.a[body]>=16?'Maestria preserva a ação.':'Perde 1 ação por turno (fica com 2).')+' Não pode gastar PD para forçar testes.',
+        'Deslocamento pela metade e 1 Regresso em perícias físicas.','Sem penalidades deste recurso.'],
+      ps:['Insanidade: primeira ação consumida por 1d6; mestre escolhe o próximo na iniciativa. No fim do turno, teste Compostura contra CD 12 + (Pressão × 2). Quatro falhas geram Trauma Permanente.',
+        'Desastre no d20 de 1 a 3 e Reflexo Mental agravado.',
+        'Percepção, Investigação e Observação em segredo (só o mestre vê); adquira um Reflexo Mental (1d6).','Sem penalidades deste recurso.'],
+      pd:['Superaquecimento: após falha, teste CD 10 + margem de falha. Colapso por 1d6 rodadas; pode gastar PV como PD. Só termina após descanso curto.',
+        'Revés em todas as reações; sem Aprimoramento ou Movimentar no Limite.',
+        'Reações custam +1 PD, inclusive a primeira; sem Mais uma Vez.','Sem penalidades deste recurso.']
+    };
+    const values=[[],[],[],[]],undecided=[];
+    // Os máximos normais são inteiros. Calcule a faixa pelo mesmo resolvedor usado
+    // na ficha, inclusive a decisão pendente do segundo ponto de resto.
+    if(Number.isSafeInteger(d.max[key])&&d.max[key]>0&&d.max[key]<=1000)
+      for(let n=0;n<=d.max[key];n++){
+        const result=stage(n,d.max[key],s.extra?.[key]);
+        (result==null?undecided:values[result]).push(n);
+      }
+    const range=a=>a.length===0?'—':a.length===1?String(a[0]):a[0]+'–'+a[a.length-1];
+    return {formula:formulas[key],math:math[key],pending:undecided.length?range(undecided):null,
+      stages:[3,2,1,0].map(n=>({n,name:key==='pv'&&n===0&&spirit?'Dissipação':stages[key][n],
+        text:effects[key][n],range:range(values[n]),current:d.state[key]===n,
+        active:d.state[key]!=null&&n<3&&n>=d.state[key]}))};
   }
   const resistances=['Neutro','Resistente','Fraco','Vulnerável','Imune','Absorção'];
   function damage(d,type,amount,resistance){
@@ -206,6 +251,6 @@ const QuimeraSystems = (() => {
     s.char.pa-=d.paLimit;
     s.char.level++;
   }
-  return {changeAttribute,finalize,advance,startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
+  return {resourceDetails,creationBudget,adjustCreationPA,changeAttribute,finalize,advance,startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
 })();
 if (typeof module !== 'undefined') module.exports = QuimeraSystems;

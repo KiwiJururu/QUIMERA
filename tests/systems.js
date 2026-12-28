@@ -494,3 +494,50 @@ polluted.char.armor=0;
 assert.throws(()=>rules.resolve(current,{...char,campaign_id:current.id,sheet:polluted}),/campos clássicos/);
 assert.equal(rules.resolve(old,{...char,sheet:{...char.sheet,char:{armor:0},creation:{enabled:false}}}),'classic');
 console.log('OK — cliente clássico em cache não pode mesclar campos clássicos nas fichas novas.');
+
+// Etapa 15 — orçamento de criação e detalhamento de status somente no Novo.
+{
+  const human=rules.create('Novo','Ana','Humano','Médio',false,null,'',10);
+  const nonhuman=rules.create('Novo','Ana','Espírito','Médio',false,null,'',10);
+  assert.equal(human.creation.extra,15);
+  assert.equal(nonhuman.creation.extra,10);
+  assert.equal(human.char.pa,0);
+  assert.equal(rules.creationBudget('Humano',0),5);
+  for(const bad of [-1,0.5,NaN,Infinity,Number.MAX_SAFE_INTEGER]){
+    assert.throws(()=>rules.create('Novo','','Humano','Médio',false,null,'',bad));
+  }
+  const skill=T.catalog[0];
+  T.train(human,skill,'creation');
+  assert.equal(human.creation.extra,13);
+  const receipt=structuredClone(human.skills);
+  rules.adjustCreationPA(human,11);
+  assert.deepEqual(human.skills,receipt);
+  T.train(human,skill,'creation',true);
+  assert.equal(human.creation.extra,13);
+  assert.equal(human.char.pa,0);
+  rules.adjustCreationPA(human,0);
+  assert.equal(human.creation.extra,0);
+  for(const bad of [-1,NaN,0.5])assert.throws(()=>rules.adjustCreationPA(human,bad));
+  human.creation.closed=true;
+  assert.throws(()=>rules.adjustCreationPA(human,10));
+  assert.throws(()=>rules.adjustCreationPA(char.sheet,10));
+  const before=structuredClone(nonhuman);
+  const pv=rules.resourceDetails(nonhuman,rules.stats(nonhuman),'pv');
+  assert.match(pv.formula,/EXI/);
+  assert.equal(pv.stages.find(m=>m.n===0).name,'Dissipação');
+  assert.equal(pv.stages.find(m=>m.current).n,3);
+  assert.equal(pv.pending,'6');
+  assert.deepEqual(nonhuman,before);
+  nonhuman.extra={pv:'middle'};
+  rules.adjust(nonhuman,'pv',6);
+  const injured=rules.resourceDetails(nonhuman,rules.stats(nonhuman),'pv');
+  assert.equal(injured.pending,null);
+  assert.equal(injured.stages.find(m=>m.current).name,'Ferido');
+  assert.equal(injured.stages.find(m=>m.n===2).range,'4–6');
+  rules.adjust(nonhuman,'pv',2);
+  const critical=rules.resourceDetails(nonhuman,rules.stats(nonhuman),'pv');
+  assert.deepEqual(critical.stages.filter(m=>m.active).map(m=>m.n),[2,1]);
+  const alien=rules.create('Novo','','Alienígena','Médio');
+  assert.match(rules.resourceDetails(alien,rules.stats(alien),'ps').formula,/LIN/);
+  console.log('OK — orçamento de criação configurável, reembolso, saldo explícito e detalhes de status sem escrita.');
+}

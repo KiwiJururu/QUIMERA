@@ -87,3 +87,41 @@ button{white-space:normal}
   #identity{padding:14px}
   h1{font-size:1.55rem}
 }
+
+/* Status, aprendizado e catálogo agrupado — somente Novo Quimera */
+.resource-card{border-bottom:1px solid var(--line);padding:4px 0 10px}
+.resource-card:last-child{border:0;padding-bottom:0}
+.resource-card .row{border:0;padding-bottom:3px}
+.status-detail>summary{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:5px 11px;margin:0;background:#f0eaf7;border-radius:18px;list-style:none}
+.status-detail>summary::-webkit-details-marker{display:none}
+.status-detail>summary::after{content:'▾';font-size:13px;margin-left:4px}
+.status-detail[open]>summary::after{content:'▴'}
+.status-bubble{font-size:17px;line-height:1}
+.status-content{background:#f8f5fc;border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:7px}
+.status-stage{border-top:1px solid var(--line);padding:8px 0}
+.status-stage small{display:block}
+.status-stage.current-stage{border:1px solid #9f83c0;background:#eee5fa;border-radius:10px;padding:9px}
+.status-stage.active-stage{border-left:3px solid #b47934;padding-left:9px;background:#faf0df}
+.status-calculation{overflow-wrap:anywhere}
+.pa-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.pa-grid>div{background:#f5f0fa;padding:12px;border-radius:12px;min-width:0}
+.pa-grid b{display:block;font-size:1.55rem;color:var(--purple);overflow-wrap:anywhere}
+.pa-grid b small{font-size:14px}
+.block-label{display:block}
+.pa-value{font-size:1.35rem;color:var(--purple);overflow-wrap:anywhere}
+#learning{scroll-margin-top:120px}
+#creationBalance{padding:10px 0}
+.pa-edit{display:flex;align-items:center;gap:8px;margin:4px 0}
+.pa-edit input{flex:1;min-width:0;margin:0}
+.pa-edit button{flex-shrink:0}
+#perks .perk-attribute{border:1px solid var(--line);border-radius:14px;margin-bottom:9px;padding:0 10px;background:#f8f5fc}
+#perks .perk-attribute>summary,#perks .perk-group>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;min-height:48px;border:0;margin:0;padding:10px 0}
+#perks summary::-webkit-details-marker{display:none}
+#perks .perk-attribute>summary::after,#perks .perk-group>summary::after{content:'▾';flex-shrink:0}
+#perks .perk-attribute[open]>summary::after,#perks .perk-group[open]>summary::after{content:'▴'}
+#perks summary span{flex:1;min-width:0}
+#perks summary span small{display:block;font-weight:400}
+#perks summary>small{max-width:100px;text-align:right;font-weight:500}
+#perks .perk-group{background:#fffcf8;border:1px solid var(--line);border-radius:10px;padding:0 10px;margin:0 0 8px}
+#perks .perk-card button{max-width:100%}
+@media(max-width:360px){.pa-grid>div{padding:8px}.pa-edit button{padding-inline:8px}.perk-attribute>summary>small,.perk-group>summary>small{font-size:11px}}
