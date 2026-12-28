@@ -9,13 +9,17 @@ function novoAdjust(id){
   const names=Object.keys(C.effects).sort((a,b)=>a.localeCompare(b,'pt-BR'));
   showModal(id?'Ajustar · '+rows[0].name:'Distribuir PA',`<form id="quickForm" style="display:grid;gap:12px">
     ${id?`<label>Operação <select id="operation">
-      <option value="physical">Dano físico</option><option value="mental">Dano mental</option>
+      <option value="physical">Dano por aspecto</option><option value="mental">Dano mental</option>
       <option value="direct">Dano direto</option>${['pv','ps','pd'].map(k=>`<option value="${k}">Ajustar ${k.toUpperCase()} (+ ou −)</option>`).join('')}
       <option value="pa">Conceder PA</option><option value="add">Aplicar condição</option>
       <option value="remove">Remover condição</option></select></label>`:
       rows.map((x,i)=>`<label><input style="width:auto" type="checkbox" data-recipient="${i}" checked> ${esc(x.name)}</label>`).join('')}
     <label>Quantidade${id?'':' por jogador'} <input id="amount" type="number" value="1" step="1"></label>
+    <label>Aspecto <select id="aspect">${opts(C.aspects)}</select></label>
+    <label><input style="width:auto" id="bright" type="checkbox"> Sucesso Brilhante</label>
+    <label><input style="width:auto" id="armor" type="checkbox"> Colete balístico ou blindagem</label>
     <label>Resistência <select id="resist">${opts(R.resistances)}</select></label>
+    <label>Arredondamento do saldo <select id="rounding"><option value="">Solicitar escolha se necessário</option><option value="floor">Para baixo</option><option value="ceil">Para cima</option></select></label>
     <label>Condição <select id="effect">${opts(names)}</select></label>
     <label>Rodadas (0 para remoção manual) <input type="number" id="duration" min="0" max="999" value="0"></label>
     <div id="preview" aria-live="polite" style="white-space:pre-line"></div>
@@ -25,7 +29,7 @@ function novoAdjust(id){
   function preview(){
     const op=q('operation')?.value||'pa',status=['add','remove'].includes(op);
     const damage=['physical','mental','direct'].includes(op);
-    for(const [field,visible] of Object.entries({amount:!status,resist:damage,effect:status,duration:op==='add'})){
+    for(const [field,visible] of Object.entries({amount:!status,aspect:op==="physical",bright:op==="physical",armor:op==="physical"&&q("aspect").value==="Balístico",resist:damage,rounding:damage,effect:status,duration:op==='add'})){
       const el=q(field);
       el.disabled=!visible;
       el.parentElement.style.display=visible?'':'none';
@@ -49,11 +53,17 @@ function novoAdjust(id){
           s.char.pa=a.after;
           msg=`PA ${a.before} → ${a.after}${a.excess?' · Excedente sem crédito +'+a.excess:''}`;
         }else{
-          const hit=damage?R.damage(d,op,amount,q('resist').value):null;
-          const key=hit?.key||op,before=d.current[key],next=hit?.after??(before+amount);
-          if(!Number.isInteger(next))throw Error('Dano fracionário. Use o ajuste manual após definir o arredondamento.');
-          if(before!==next)R.adjust(s,key,next);
+          const hit=damage?C.hit(s,op,amount,q('resist').value,q('aspect').value,q('bright').checked,q('armor').checked):null;
+          const key=hit?.key||op,before=d.current[key];
+          let next=hit?.after??(before+amount);
+          if(!Number.isInteger(next)){
+            const rounding=q('rounding').value;
+            if(!hit||!['floor','ceil'].includes(rounding))throw Error('Saldo fracionário ('+next+'). Escolha o arredondamento.');
+            next=Math[rounding](next);
+          }
+          if(hit)C.applyHit(s,hit,next);else if(before!==next)R.adjust(s,key,next);
           msg=`${key.toUpperCase()} ${before} → ${R.stats(s).current[key]}`;
+          if(hit)msg+=' · Redução '+hit.reduction+(hit.note?' · '+hit.note:'');
         }
         return [{row,s,msg:row.name+' · '+msg,changed:JSON.stringify(s)!==JSON.stringify(row.sheet)}];
       });

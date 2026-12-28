@@ -10,8 +10,8 @@ function inventoryRules(rules){
     presets.push({name:'Escudo '+label,kind:'Escudo',rd:i+2,ref:i+1,block:4+2*i,escape:Math.max(0,i-1)});
   presets.push({name:'Mochila comum',kind:'Mochila',slots:4,weight:1,notes:'4 a 6 espaços, peso 1 a 2.'},
     {name:'Mochila cargueira',kind:'Mochila',slots:8,weight:3,notes:'8 a 12 espaços, peso 3 a 4.'},
-    {name:'Kit médico',kind:'Kit',charges:2,weight:1,spaces:1,notes:'Trunfo ao estabilizar. Recuperação de 6 + 1d4 PV.'},
-    {name:'Kit de reparo',kind:'Kit',charges:3,weight:1,spaces:1},
+    {name:'Kit médico',kit:'medical',kind:'Kit',charges:2,weight:1,spaces:1,notes:'Trunfo ao estabilizar. Recuperação de 6 + 1d4 PV.'},
+    {name:'Kit de reparo',kit:'repair',kind:'Kit',charges:3,weight:1,spaces:1},
     {name:'Arma de fogo',kind:'Arma de fogo'},{name:'Munição',kind:'Munição',qty:6});
   function validate(item){
     if(!item.name.trim()||!kinds.includes(item.kind))throw Error('Informe o nome e a categoria.');
@@ -82,6 +82,33 @@ function inventoryRules(rules){
       if(--item.qty===0)s.items.splice(i,1);
     }else throw Error('Item não consumível.');
   }
-  return {defaults,kinds,presets,equip,money,put,use,reload,impact};
+  function kitType(p){
+    if(p.kind!=='Kit')return '';
+    return p.kit??(p.name==='Kit médico'?'medical':p.name==='Kit de reparo'?'repair':'');
+  }
+  function treat(s,i,op,target,random=Math.random){
+    const p=s.items[i],type=kitType(p);
+    if(!p.charges||p.state==='Quebrado')throw Error('Kit indisponível.');
+    let msg;
+    if(type==='medical'&&op==='heal'){
+      const d=rules.stats(s),before=d.current.pv;
+      if(before==null||before>=d.max.pv)throw Error('Confira os PV. Nenhuma carga usada.');
+      const die=1+Math.floor(random()*4);
+      rules.adjust(s,'pv',before+6+die);
+      msg=`6 + ${die} · PV ${before} → ${rules.stats(s).current.pv}`;
+    }else if(type==='medical'&&op==='antidote'){
+      if(!s.combat?.conditions.some(x=>x.name==='Envenenado'))throw Error('Sem envenenamento.');
+      s.combat.conditions=s.combat.conditions.filter(x=>x.name!=='Envenenado');
+      msg='Envenenado removido';
+    }else if(type==='repair'&&op==='repair'){
+      const item=s.items[target];
+      if(!item||item===p||!['Avariado','Quebrado'].includes(item.state))throw Error('Escolha um item danificado.');
+      item.state='Intacto';
+      msg=item.name+' · Intacto';
+    }else throw Error('Uso incompatível com o kit.');
+    use(s,i);
+    return msg+' · '+p.charges+' carga(s) restante(s)';
+  }
+  return {kitType,treat,defaults,kinds,presets,equip,money,put,use,reload,impact};
 }
 if(typeof module!=='undefined')module.exports=inventoryRules;

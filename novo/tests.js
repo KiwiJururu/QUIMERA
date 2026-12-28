@@ -92,7 +92,7 @@ const NovoTests = (() => {
       +Number((attacking||physicalTest)&&conditions.includes('Envenenado'))
       +Number(config.attack==='melee'&&conditions.includes('Sem Gravidade'))
       +(attacking?conditions.filter(x=>['Caído','Imobilizado','Cego'].includes(x)).length:0);
-    const edge=Math.max(-2,Math.min(2,config.edge+Number(!!aim)-setbacks));
+    const edge=Math.max(-2,Math.min(2,config.edge+(attacking?config.weaponEdge||0:0)+Number(!!aim)-setbacks));
     return {main,edge,loadPenalty,bonus,attribute:d.a[config.attr]??0};
   }
   function roll(plan,cd,alucinado,random=Math.random){

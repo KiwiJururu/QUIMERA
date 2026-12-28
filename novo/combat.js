@@ -74,6 +74,79 @@ function combatRules(R){
     if(before>after)throw Error('Saldo acima do teto. Confira a ficha.');
     return {before,after,excess:amount-(after-before)};
   }
-  return {effects,condition,info,act,award,has,read};
+  const weaponMode=item=>item?.kind==='Corpo a corpo'?'melee':
+    ['Arco ou arremesso','Arma de fogo'].includes(item?.kind)?'ranged':null;
+  function attackPlan(s,mode,item,range='normal',support=false,moving=false){
+    if(!['melee','ranged'].includes(mode)||!info(s).left)throw Error('Sem ação para atacar.');
+    if(!item)return {edge:0,cost:0};
+    if(!s.items?.includes(item)||!item.equipped||item.state==='Quebrado'||weaponMode(item)!==mode)
+      throw Error('Confira a arma equipada.');
+    const factor=item.state==='Avariado'?0.5:1;
+    if(item.kind!=='Arma de fogo')return {edge:0,cost:0,factor};
+    if(!Number.isSafeInteger(item.loaded)||item.loaded<1)throw Error('Sem munição. Recarregue no inventário.');
+    const d=R.stats(s),gun=R.gunInfo(item,d.a,s.char.size);
+    const aimRequired=item.barrel>1&&Math.max(d.a.DES,d.a.PER)<4*(item.barrel-1);
+    if(aimRequired&&!read(s).aim)throw Error('Use Mirar antes de disparar com este cano.');
+    const unstable=gun.heavy&&!support;
+    const cost=unstable?(has(s,'Drenado')?2:1):0;
+    if(cost&&(d.current.pd==null||cost>d.current.pd))throw Error('PD insuficiente para disparar sem apoio.');
+    return {edge:-Number(range==='long')-Number(unstable)-Number(aimRequired&&moving),cost,factor,gun,adjacent:range==='near'};
+  }
+  function strike(s,mode,item,roll,range,support,moving){
+    const p=attackPlan(s,mode,item,range,support,moving);
+    let text='',amount=null;
+    if(item){
+      const miss=roll.result==='Falha'||roll.result==='Desastre';
+      const pending=roll.result==='Decisão do mestre';
+      const extra=mode==='melee'?Math.max(0,...roll.values):roll.margin;
+      const base=p.gun?p.gun.damage*(p.adjacent?2:1):item.damage;
+      const raw=p.gun?base:extra==null?null:base+Math.max(0,extra);
+      text=' · '+item.name+' · ';
+      if(miss)text+='Falhou, sem dano';
+      else if(pending)text+='Confirme o acerto com o mestre';
+      else if(raw==null)text+='Dano se acertar = ('+base+' + margem sobre REF) × '+p.factor;
+      else{
+        amount=raw*p.factor;
+        text+=(roll.margin==null?'Se acertar, dano bruto ':'Dano bruto ')+amount+
+          ' ('+(p.gun?p.gun.damage+(p.adjacent?' × 2':''):base+' + '+Math.max(0,extra))+(p.factor===0.5?' pela metade':'')+')';
+      }
+    }
+    act(s,mode);
+    if(p.gun){
+      item.loaded--;
+      if(p.cost)R.adjust(s,'pd',R.stats(s).current.pd-p.cost);
+      text+=' · Balístico · '+item.loaded+'/'+item.mag+' disparos'+(p.cost?' · −'+p.cost+' PD':'');
+    }
+    return {amount,text};
+  }
+  const aspects=['Comum','Contundente','Cortante','Perfurante','Balístico','Ígneo','Elétrico','Químico','Criogênico','Espiritual','Sacro','Profano'];
+  function hit(s,type,amount,resistance,aspect='Comum',bright=false,protectedArmor=false){
+    if(type!=='physical')aspect='Comum';
+    const d=R.stats(s),magic=['Espiritual','Sacro','Profano'].includes(aspect);
+    if(!aspects.includes(aspect)||!Number.isSafeInteger(amount)||amount<1)throw Error('Confira o aspecto e o dano.');
+    const bonus=aspect==='Cortante'&&(bright||d.rd===0)?2:0;
+    const ignore=aspect==='Perfurante'?(bright?2:1):aspect==='Balístico'&&!protectedArmor?1:0;
+    const result=R.damage({...d,rd:magic?d.rdm:Math.max(0,d.rd-ignore)},type,amount+bonus,resistance);
+    const active=!['Imune','Absorção'].includes(resistance);
+    const burn=active&&bright&&aspect==='Ígneo'&&!has(s,'Em Chamas');
+    const cleanse=active&&bright&&aspect==='Sacro'&&has(s,'Possuído');
+    const hint={
+      'Contundente':'Metade do limiar de armaduras e escudos neste impacto.',
+      'Elétrico':'Confira metal, eletrônicos, implantes e bloqueio de reações.',
+      'Químico':'Confira corrosão, veneno e teste de CON.',
+      'Criogênico':result.loss>0?'Reduza 1,5 m até o fim do próximo turno.':'',
+      'Profano':bright?'Revés no próximo teste do alvo.':'',
+      'Espiritual':'Use Fraco para espírito desprotegido.',
+      'Sacro':'Use Fraco contra maldições ou pactos profanos.'
+    }[aspect];
+    const note=[magic?'RDM em PV':'',bonus?'+2 cortante':'',burn?'Aplicar Em Chamas':'',cleanse?'Remover Possuído':'',active&&hint].filter(Boolean).join(' · ');
+    return {...result,burn,cleanse,note};
+  }
+  function applyHit(s,h,value=h.after){
+    if(h.before!==value)R.adjust(s,h.key,value);
+    if(h.burn)condition(s,'Em Chamas',0);
+    if(h.cleanse)condition(s,'Possuído',0,'',true);
+  }
+  return {weaponMode,attackPlan,strike,aspects,hit,applyHit,effects,condition,info,act,award,has,read};
 }
 if(typeof module!=='undefined')module.exports=combatRules;

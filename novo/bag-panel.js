@@ -1,4 +1,4 @@
-function bagPanel({root,esc,options,rules,get,changed,locked}){
+function bagPanel({C,attack,root,esc,options,rules,get,changed,locked}){
   const I=inventoryRules(rules),$=x=>root.querySelector(x);
   const money=n=>(n/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
   let query='',category='',only=false,notice='';
@@ -68,6 +68,7 @@ function bagPanel({root,esc,options,rules,get,changed,locked}){
       const broken=p.state==='Quebrado',factor=broken?0:p.state==='Avariado'?0.5:1;
       const button=(op,label,disabled=false)=>`<button type="button" data-bag="${op}" data-index="${i}" ${disabled||s.itemDraft?'disabled':''}>${label}</button>`;
       const info=rules.gunInfo(p);
+      const damaged=items.map((a,j)=>[j,esc(a.name)+' · '+a.state]).filter(([j])=>i!==j&&['Avariado','Quebrado'].includes(items[j].state));
       const ammo=items.map((a,j)=>[j,a]).filter(([,a])=>a.kind==='Munição'&&a.caliber===p.caliber);
       const modifiers=[['rd','RD'],['rdm','RDM'],['ref','REF'],['block','Bloqueio'],['slots','Espaços']].filter(([k])=>p[k]).map(([k,name])=>name+' +'+p[k]);
       return `<div class="skill"><strong>${esc(p.name)} × ${p.qty}</strong> ${p.equipped?'<small class="unlocked">Equipado</small>':''}
@@ -81,11 +82,14 @@ function bagPanel({root,esc,options,rules,get,changed,locked}){
           <p>Dano ${info.damage*factor} · Adjacente ${2*info.damage*factor} · ${info.range} m ou ${info.range*2} m com Revés</p>
           ${ammo.length?`<select aria-label="Munição para recarga" id="ammo${i}">${options(ammo.map(([j,a])=>[j,esc(a.name)+' × '+a.qty]),ammo[0][0])}</select>`:'<p>Sem munição de reserva compatível.</p>'}
           ${button('reload','Recarregar · 1 ação',broken||!ammo.length||p.loaded===p.mag)}
-          ${button('use','Disparar',broken||!p.equipped||!p.loaded)}`:''}
+          ${button('use','Só descontar munição',broken||!p.equipped||!p.loaded)}`:''}
         ${weapons.includes(p.kind)&&p.kind!==gun?`<p>Dano · (${p.damage} + ${p.kind==='Corpo a corpo'?'maior dado de perícia':'margem de acerto'}) × ${factor}</p>`:''}
+        ${weapons.includes(p.kind)&&p.equipped?button('attack','Atacar com esta arma',broken):''}
+        ${I.kitType(p)==='medical'?button('heal','Recuperar 6 + 1d4 PV',broken)+(C.has(s,'Envenenado')?button('antidote','Tratar veneno',broken):''):''}
+        ${I.kitType(p)==='repair'&&damaged.length?`<label>Reparar<select id="repair${i}">${options(damaged,damaged[0][0])}</select></label>${button('repair','Restaurar integridade',broken)}`:''}
         <p>${esc(p.notes)}</p>
         <div class="dice">
-          ${['Kit','Consumível'].includes(p.kind)?button('use','Usar 1',broken):p.kind==='Munição'?'':button('equip',p.equipped?'Guardar':'Equipar',broken&&!p.equipped)}
+          ${['Kit','Consumível'].includes(p.kind)?button('use',p.kind==='Kit'?'Só descontar carga':'Usar 1',broken):p.kind==='Munição'?'':button('equip',p.equipped?'Guardar':'Equipar',broken&&!p.equipped)}
           ${p.threshold&&!broken?button('impact','Registrar impacto'):''}
           ${button('edit','Editar',!!s.itemDraft)}
           ${button('remove','Remover',!!s.itemDraft)}
@@ -179,9 +183,16 @@ function bagPanel({root,esc,options,rules,get,changed,locked}){
             finish(p.name+' · '+next);
           }
         }
+        if(op==='attack')return attack(p);
+        if(['heal','antidote','repair'].includes(op)){
+          if(!confirm(b.textContent+' e gastar 1 carga de '+p.name+'?'))return;
+          finish(I.treat(s,i,op,Number($('#repair'+i)?.value)));
+        }
         if(op==='reload'){
+          if(!C.info(s).left)throw Error('Sem ação para recarregar neste turno.');
+
           const count=I.reload(s,i,+$('#ammo'+i).value);
-          finish('Recarga de '+count+' disparos. Desconte 1 ação.');
+          C.act(s,'action');finish('Recarga de '+count+' disparos · 1 ação gasta.');
         }
         if(op==='use'&&confirm(p.kind===gun?'Descontar um disparo?':'Consumir uma unidade ou carga?')){
           I.use(s,i);finish('Uso registrado · '+p.name);

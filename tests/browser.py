@@ -55,6 +55,7 @@ with sync_playwright() as pw:
     page.route('**/*',serve)
     errors=[]
     page.on('pageerror',lambda e: errors.append(str(e)))
+    page.on('dialog',lambda dialog: dialog.accept())
     page.on('console',lambda m: print(m.text[:170]) if m.type=='error' else None)
     def visit(path):
         page.goto('http://local.test'+path)
@@ -106,7 +107,7 @@ with sync_playwright() as pw:
     assert writes()[0][0]=='create_campaign'
     assert 'CA' in page.locator('.bars').first.inner_text()
     visit('/?campaign=b&gm=1')
-    assert page.locator('.turn-person').count()==2
+    assert page.locator('.turn-person:has([data-turn=pick])').count()==2
     page.locator('[data-turn=pick]').first.click()
     page.locator('[data-turn=pick]').click()
     assert writes()==[]
@@ -117,6 +118,13 @@ with sync_playwright() as pw:
     assert 'Rodada 2' in page.locator('.turns summary').inner_text()
     page.locator('[data-turn=undo]').click()
     assert 'Rodada 1' in page.locator('.turns summary').inner_text()
+    assert writes()==[]
+    page.locator('[data-turn=intervene]').click()
+    assert 'Deve perder o próximo turno' in page.locator('.turns').inner_text()
+    visit('/?campaign=b&gm=1')
+    assert 'Deve perder o próximo turno' in page.locator('.turns').inner_text()
+    page.locator('[data-turn=skipDebt]').click()
+    assert 'Turno perdido registrado' in page.locator('.turns').inner_text()
     assert writes()==[]
     visit('/?campaign=b&tab=session')
     page.locator('#newPlayerChar').wait_for()
@@ -148,6 +156,23 @@ with sync_playwright() as pw:
     page.wait_for_timeout(900)
     combat=writes()[-1][1]['sheet']['combat']
     assert combat['spent']==2 and combat['attacks']==1 and not combat['aim']
+    visit('/ficha?id=new')
+    page.get_by_text('Inventário',exact=True).click()
+    page.locator('#template').select_option(label='Arma de fogo')
+    page.locator('[data-bag=new]').click()
+    page.locator('#itemForm .primary').click()
+    page.locator('#template').select_option(label='Munição')
+    page.locator('[data-bag=new]').click()
+    page.locator('#itemForm .primary').click()
+    page.locator('[data-bag=equip]').click()
+    page.locator('[data-bag=reload]').click()
+    page.locator('[data-bag=attack]').click()
+    page.locator('#cd').fill('999')
+    page.locator('#rollTest').click()
+    page.wait_for_timeout(900)
+    sheet=writes()[-1][1]['sheet']
+    assert sheet['items'][0]['loaded']==5
+    assert sheet['combat']['spent']==2 and sheet['combat']['attacks']==1
     assert not errors,errors
     print('Browser OK')
     browser.close()

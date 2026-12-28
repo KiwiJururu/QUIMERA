@@ -189,6 +189,9 @@ function openNovoSheet({character,campaign},client) {
       <details><summary>Aplicar dano</summary>
         <label>Tipo<select id="type"><option value="physical">Físico · RD</option>
           <option value="mental">Mental · RDM</option><option value="direct">Direto em PV · sem redução</option></select></label>
+        <div id="aspectFields"><label>Aspecto<select id="aspect">${options(C.aspects.map(a=>[a,a]),'Comum')}</select></label>
+        <label><input type="checkbox" id="bright"> Sucesso Brilhante</label>
+        <label id="armorField"><input type="checkbox" id="protectedArmor"> Colete balístico ou blindagem</label></div>
         <label>Resistência<select id="factor">${rules.resistances.map(v=>`<option>${v}</option>`).join('')}</select></label>
         <label>Dano bruto<input id="amount" type="number" min="1" inputmode="numeric"></label>
         <output id="preview" aria-live="polite"></output>
@@ -205,27 +208,30 @@ function openNovoSheet({character,campaign},client) {
       changed();
     };
     function preview(){
+      $('#aspectFields').style.display=$('#type').value==='physical'?'':'none';
+      $('#armorField').style.display=$('#aspect').value==='Balístico'?'':'none';
       $('#apply').textContent='';
       if(!$('#amount').value){$('#preview').textContent='';return}
       try{
-        const result=rules.damage(rules.stats(sheet),$('#type').value,Number($('#amount').value),$('#factor').value);
+        const result=C.hit(sheet,$('#type').value,Number($('#amount').value),$('#factor').value,$('#aspect').value,$('#bright').checked,$('#protectedArmor').checked);
         const {after,before,key,reduction,loss}=result;
         $('#preview').textContent=`Redução ${reduction} · ${loss<0?'Cura':'Dano'} ${Math.abs(loss)} · ${key.toUpperCase()} ${before} → ${after}`;
-        if(before===after)return;
+        if(result.note)$('#preview').textContent+=' · '+result.note;
+        if(before===after&&!result.burn&&!result.cleanse)return;
         const choices=Number.isInteger(after)?[after]:[Math.floor(after),Math.ceil(after)];
         for(const value of choices){
           const b=document.createElement('button');
           b.textContent=`Aplicar · ficar com ${value} ${key.toUpperCase()}`;
           b.onclick=()=>{
             if(conflict || !b.isConnected)return;
-            rules.adjust(sheet,key,value);
+            C.applyHit(sheet,result,value);
             changed();
           };
           $('#apply').append(b);
         }
       }catch(err){$('#preview').textContent=err.message}
     }
-    $('#amount').oninput=$('#type').onchange=$('#factor').onchange=preview;
+    $('#amount').oninput=$('#type').onchange=$('#factor').onchange=$('#aspect').onchange=$('#bright').onchange=$('#protectedArmor').onchange=preview;preview();
     root.querySelectorAll('[data-extra]').forEach(el=>el.onchange=()=>{
       if(conflict)return;
       sheet.extra={...sheet.extra,[el.dataset.extra]:el.value};
@@ -277,6 +283,10 @@ function openNovoSheet({character,campaign},client) {
       </section>`;
   }
   const T=NovoTests;
+  let weapon=null,range='normal',support=false,moving=false;
+  function selectWeapon(item=null){
+    weapon=item;range='normal';support=false;moving=false;
+  }
   const config={selected:[],attr:'DES',shift:0,edge:0};
   let pool='live', search='', owned=false, cd='', result='';
   const normalized=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -286,16 +296,28 @@ function openNovoSheet({character,campaign},client) {
     config.selected=config.selected.filter(x=>T.level(sheet,x.name)>0);
     if(C.has(sheet,'Confuso'))config.selected=config.selected.slice(0,1);
     if(!config.selected[config.target])config.target=0;
+    const choices=(sheet.items||[]).map((w,i)=>[i,w]).filter(([,w])=>w.equipped&&w.state!=='Quebrado'&&C.weaponMode(w)===config.attack);
+    if(weapon&&!choices.some(([,w])=>w===weapon))selectWeapon();
+    let problem='',shot={edge:0,cost:0};
+    if(config.attack)try{shot=C.attackPlan(sheet,config.attack,weapon,range,support,moving)}catch(e){problem=e.message}
+    config.weaponEdge=shot.edge;
     const p=T.plan(sheet,d,config);
     const turn=C.info(sheet);
     const secret=d.state.ps!=null&&d.state.ps<=2&&(config.attr==='PER'||config.selected.some(x=>['Investigação','Observação'].includes(x.name)));
     return `<section><h2>Montar teste</h2>
       <label>Modalidade<select id="attackMode">${options([['','Teste livre'],['melee','Ataque corpo a corpo'],['ranged','Ataque à distância']],config.attack||'')}</select></label>
-      ${config.attack?`<p>${turn.left} ações disponíveis · ${turn.attacks} Regresso(s) pelo ataque consecutivo. A rolagem usa 1 ação. Desconte a munição no inventário.</p>
+      ${config.attack?`<p>${turn.left} ações disponíveis · ${turn.attacks} Regresso(s) pelo ataque consecutivo. A rolagem usa 1 ação.</p>
+        <label>Arma equipada<select id="weapon">${options([[-1,'Sem arma vinculada'],...choices.map(([i,w])=>[i,esc(w.name)+(w.kind==='Arma de fogo'?' · '+w.loaded+'/'+w.mag:'')])],weapon?sheet.items.indexOf(weapon):-1)}</select></label>
+        ${weapon?.kind==='Arma de fogo'?`<label>Distância<select id="range">${options([['near','Adjacente · dano dobrado'],['normal','Até '+rules.gunInfo(weapon).range+' m'],['long','Até '+2*rules.gunInfo(weapon).range+' m · Revés']],range)}</select></label>
+        ${rules.gunInfo(weapon,d.a,sheet.char.size).heavy?`<label><input id="support" type="checkbox" ${support?'checked':''}> Com apoio ou já firmei a arma</label>`:''}
+        <label><input id="moving" type="checkbox" ${moving?'checked':''}> Alvo em movimento</label>
+        <p>Consome 1 disparo mesmo se errar. ${shot.cost?'Custa '+shot.cost+' PD. ':''}${rules.gunInfo(weapon,d.a,sheet.char.size).penalty.join(' ')}</p>`:''}
+        ${weapon?.kind==='Arco ou arremesso'?'<p>Informe o REF para calcular a margem. Desconte flechas e arremessos manualmente.</p>':''}
+        ${problem?`<p class="effect">${esc(problem)}</p>`:''}
         ${turn.attacks&&config.selected.length>1?`<label>Aplicar Regressos em<select id="attackTarget">${options(config.selected.map((x,i)=>[i,x.name]),config.target)}</select></label>`:''}`:''}
       ${C.has(sheet,'Confuso')?'<p>Confuso · máximo de uma perícia.</p>':''}
       <div class="pair"><label>Atributo<select id="attribute">${options(Object.entries(d.a).map(([k,n])=>[k,k+' ('+n+')']),config.attr)}</select></label>
-      <label>CD opcional<input type="number" id="cd" placeholder="Sem CD" value="${esc(cd)}"></label></div>
+      <label>${config.attack?"REF do alvo (opcional)":"CD opcional"}<input type="number" id="cd" placeholder="Sem CD" value="${esc(cd)}"></label></div>
       ${p.loadPenalty?'<p class="effect">Revés por sobrecarga incluído na rolagem.</p>':''}
       <label>Vantagem após anulações<select id="edge">${options([[-2,'Revés extremo'],[-1,'Revés'],[0,'Normal'],[1,'Trunfo'],[2,'Trunfo extremo']],config.edge)}</select></label>
       ${config.selected.map((pick,i)=>{
@@ -309,7 +331,7 @@ function openNovoSheet({character,campaign},client) {
       }).join('')||`<label>Teste puro<select id="pure">${options(steps,config.shift)}</select></label>`}
       <p>${[`${1+Math.abs(p.edge)}d${p.main}`,config.attr+' ('+p.attribute+')',...p.bonus.map(n=>'d'+n)].join(' + ')}</p>
       ${secret?'<p class="effect">Teste secreto. Peça ao mestre para rolar em particular.</p>':
-      `<button id="rollTest" class="primary" ${config.attack&&(!turn.left||conflict)?'disabled':''}>${config.attack?'Atacar · 1 ação':'Rolar teste'}</button>`}
+      `<button id="rollTest" class="primary" ${config.attack&&(!turn.left||conflict||problem)?'disabled':''}>${config.attack?'Atacar · 1 ação':'Rolar teste'}</button>`}
       <output id="result" aria-live="polite">${secret?'':esc(result)}</output>
       <p>Escolha até duas perícias treinadas abaixo. A rolagem fica neste dispositivo.</p>
     </section>
@@ -338,7 +360,11 @@ function openNovoSheet({character,campaign},client) {
     $('#pool').onchange=e=>{pool=e.target.value;drawCatalog()};
     $('#cd').oninput=e=>{cd=e.target.value;$('#result').textContent=result=''};
     function refresh(){result='';render()}
-    $('#attackMode').onchange=e=>{config.attack=e.target.value;refresh()};
+    $('#attackMode').onchange=e=>{config.attack=e.target.value;selectWeapon();refresh()};
+    if($('#weapon'))$('#weapon').onchange=e=>{selectWeapon(sheet.items?.[+e.target.value]);refresh()};
+    if($('#range'))$('#range').onchange=e=>{range=e.target.value;refresh()};
+    if($('#support'))$('#support').onchange=e=>{support=e.target.checked;refresh()};
+    if($('#moving'))$('#moving').onchange=e=>{moving=e.target.checked;refresh()};
     if($('#attackTarget'))$('#attackTarget').onchange=e=>{config.target=+e.target.value;refresh()};
     $('#attribute').onchange=e=>{config.attr=e.target.value;refresh()};
     $('#edge').onchange=e=>{config.edge=+e.target.value;refresh()};
@@ -359,7 +385,10 @@ function openNovoSheet({character,campaign},client) {
         result=`${r.total} ${r.result} · Dados [${r.all.join(', ')}] → ${r.chosen} + (${d.a[config.attr]})${r.values.map(n=>' + '+n).join('')}${r.margin==null?'':' · Margem '+r.margin}`;
         if(config.attack){
           if(conflict)return;
-          C.act(sheet,config.attack);
+          try{
+            result+=C.strike(sheet,config.attack,weapon,r,range,support,moving).text;
+            support=false;
+          }catch(err){result='';return alert(err.message)}
           result='Último ataque · '+result;
           changed();
         }else $('#result').textContent=result;
@@ -504,9 +533,11 @@ function openNovoSheet({character,campaign},client) {
   }
   const C=combatRules(rules);
   const combat=combatPanel({root,get:()=>sheet,esc,options,changed,locked:()=>conflict,rules,C,
-    attack:()=>{tab='Testes';config.attack='melee';result='';render();$('nav').scrollIntoView()}});
+    attack:()=>{selectWeapon();tab='Testes';config.attack='melee';result='';render();$('nav').scrollIntoView()}});
   const powers=powerPanel({root,esc,options,rules,tests:T,get:()=>sheet,changed,locked:()=>conflict});
-  const bag=bagPanel({root,esc,options,rules,get:()=>sheet,changed,locked:()=>conflict});
+  const bag=bagPanel({C,attack:item=>{
+    selectWeapon(item);tab='Testes';config.attack=C.weaponMode(item);result='';render();$('nav').scrollIntoView();
+  },root,esc,options,rules,get:()=>sheet,changed,locked:()=>conflict});
   function render(){
     const d=rules.stats(sheet),c=sheet.char;
     $('#identity').innerHTML=`<small>NOVO QUIMERA　 /　 NP ${d.level}</small>

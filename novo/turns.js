@@ -26,6 +26,12 @@ const NovoTurns=(()=>{
     }
     return s;
   }
+  function intervention(current,op,id,ids){
+    if(op==='newScene')return null;
+    if(op==='intervene'&&!current&&ids.includes(id))return {id,pending:true};
+    if(op==='skipDebt'&&current?.pending)return {...current,pending:false};
+    return current;
+  }
   const memory=new Map();
   function mount(container,campaign,role,uid,people,esc){
     if(!allowed(campaign,role)||!uid||!campaign.id)return;
@@ -70,7 +76,14 @@ const NovoTurns=(()=>{
           ${complete?action('next','Abrir rodada '+(s.round+1),'',true):''}
           ${data.previous?action('undo','Desfazer'):''}
           ${data.state?action('reset','Reiniciar combate'):''}
-        </div>`;
+        </div>
+        <div class="turn-person"><div><b>Intervenção · ${data.intervention?'Usada':'Disponível'}</b>
+          <small>Uma por cena para o grupo · registro privado</small></div>
+          ${data.intervention?action('newScene','Nova cena'):''}</div>
+        ${data.intervention?`<p>${name(people.find(p=>p.id===data.intervention.id)??{name:'Personagem fora da cena'})} · ${data.intervention.pending?'Deve perder o próximo turno':'Turno perdido registrado'}</p>
+          ${data.intervention.pending?action('skipDebt','Marcar turno perdido'):''}`:
+          `<label>Quem realizou a Intervenção?<select id="interventionPerson">${people.filter(p=>p.kind==='player').map(p=>`<option value="${ids.indexOf(p.id)}">${name(p)}</option>`).join('')}</select></label>
+          ${people.some(p=>p.kind==='player')?action('intervene','Registrar após teste de DES'):''}`}`;
     }
     panel.ontoggle=()=>{if(panel.isConnected){data.open=panel.open;save()}};
     panel.onclick=e=>{
@@ -78,6 +91,14 @@ const NovoTurns=(()=>{
       if(!button||!panel.isConnected||!panel.contains(button))return;
       const op=button.dataset.turn;
       if(op==='reset'&&!confirm('Voltar à primeira rodada e limpar os turnos deste combate?'))return;
+      if(['newScene','intervene','skipDebt'].includes(op)){
+        if(op==='newScene'&&!confirm('Iniciar outra cena e liberar a Intervenção do grupo?'))return;
+        if(op==='intervene'&&!confirm('Registrar uma Intervenção do grupo? O próximo turno deste personagem deve ser pulado.'))return;
+        const index=Number(panel.querySelector('#interventionPerson')?.value);
+        if(op==='intervene'&&people[index]?.kind!=='player')return;
+        data.intervention=intervention(data.intervention,op,ids[index],ids);
+        draw();save();return;
+      }
       if(op==='undo'){
         data.state=normalize(data.previous,ids);
         data.previous=null;
@@ -89,6 +110,6 @@ const NovoTurns=(()=>{
     };
     draw();
   }
-  return {allowed,start,normalize,step,storageKey,mount};
+  return {allowed,start,normalize,step,storageKey,mount,intervention};
 })();
 if(typeof module!=='undefined')module.exports=NovoTurns;
