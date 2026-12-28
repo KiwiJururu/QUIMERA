@@ -128,11 +128,11 @@ with sync_playwright() as pw:
     assert writes()==[]
     visit('/?campaign=b&tab=session')
     page.locator('#newPlayerChar').wait_for()
-    assert page.locator('.turns,#initiativePanel,[data-quick],#awardPlayers').count()==0
+    assert page.locator('.turns,#initiativePanel,[data-quick],#awardPlayers,[data-secret]').count()==0
     visit('/?campaign=a&gm=1')
     page.locator('#initiativePanel').wait_for()
     assert page.locator('.turns').count()==0
-    assert page.locator('[data-quick],#awardPlayers').count()==0
+    assert page.locator('[data-quick],#awardPlayers,[data-secret]').count()==0
     visit('/?campaign=b&gm=1')
     page.locator('[data-quick=new]').click()
     page.locator('#quickForm button').click()
@@ -173,6 +173,30 @@ with sync_playwright() as pw:
     sheet=writes()[-1][1]['sheet']
     assert sheet['items'][0]['loaded']==5
     assert sheet['combat']['spent']==2 and sheet['combat']['attacks']==1
+    visit('/?campaign=b&gm=1')
+    page.locator('[data-secret=new]').click()
+    assert '1d20' in page.locator('#secretFormula').inner_text()
+    page.locator('#secretRoll [type=submit]').click()
+    assert 'Total' in page.locator('#secretResult').inner_text()
+    assert writes()==[]
+    visit('/?campaign=b&gm=1')
+    page.locator('[data-secret=new]').click()
+    assert page.locator('#secretLog p').count()==1
+    page.locator('#modalClose').click()
+    page.locator('[data-tab=npcs]').click()
+    page.locator('#newEntity').click()
+    page.locator('#charName').fill('Guarda')
+    page.locator('#generator summary').click()
+    page.locator('#npcProfile').select_option('Combatente')
+    page.locator('#npcNP').fill('4')
+    page.locator('#npcPA').fill('6')
+    assert 'Pontos livres 0' in page.locator('#npcPreview').inner_text()
+    assert writes()==[]
+    page.locator('#saveChar').click()
+    page.wait_for_timeout(400)
+    sent=writes()[-1]
+    assert sent[1]['kind']=='npc' and sent[1]['level']==4 and sent[1]['sheet']['char']['level']==4
+    assert sent[1]['campaign_id']=='b' and sent[1]['sheet']['quimeraSystem']=='novo'
     assert not errors,errors
     print('Browser OK')
     browser.close()

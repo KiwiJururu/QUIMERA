@@ -388,3 +388,31 @@ console.log('OK — marcador privado, cena, turnos, rodadas e isolamento por con
   assert.equal(turns.intervention(used,'newScene'),null);
   console.log('OK — dano de armas, munição no erro, aspectos, kits e intervenção privada.');
 }
+{
+  const G=require('../dist/novo/generator.js')(rules,T),S=require('../dist/novo/secret.js');
+  for(const origin of Object.keys(rules.origins))for(const level of [1,5,10,15,20]){
+    for(const profile of Object.keys(G.profiles)){
+      const base=create(origin);
+      const before=JSON.stringify(base);
+      const npc=G.generate(base,profile,level,6+2*level);
+      const d=rules.stats(npc);
+      assert.equal(d.level,level);
+      assert.equal(d.left,0);
+      assert(Object.values(d.a).every(n=>n<=d.limit));
+      assert(d.current.pv>0&&d.current.ps>0&&d.current.pd>0);
+      assert.equal(npc.char.pa+Object.values(npc.skills).flat().filter(x=>x.pool==='live').reduce((sum,x)=>sum+x.amount,0),6+2*level);
+      assert.equal(JSON.stringify(base),before);
+    }
+  }
+  assert.throws(()=>G.generate(create(),'Combatente',21,0));
+  assert.throws(()=>G.generate(create(),'Combatente',1,9));
+  const changed=create();changed.attrs.DES=1;
+  assert.throws(()=>G.generate(changed,'Combatente',1,0));
+  assert.equal(G.generate(create(),'Em branco',10,0).char.level,10);
+  assert(S.allowed(current,'master')&&!S.allowed(current,'player')&&!S.allowed(old,'master'));
+  assert.notEqual(S.key('u','a'),S.key('u','b'));
+  assert.notEqual(S.key('u','a'),S.key('v','a'));
+  assert.equal(S.append(Array(20).fill('antigo'),'novo').length,20);
+  assert.equal(S.append(['antigo'],'novo')[0],'novo');
+  console.log('OK — 210 perfis de NPC/monstro, pontos, níveis, contas e histórico privado.');
+}

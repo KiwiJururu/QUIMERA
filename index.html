@@ -20,6 +20,9 @@ button,input,textarea,select{font:inherit}button{cursor:pointer}.hidden{display:
 </style>
 <script src="/novo/rules.js"></script>
 <script src="/novo/combat.js"></script>
+<script src="/novo/tests.js"></script>
+<script src="/novo/generator.js"></script>
+<script src="/novo/secret.js"></script>
 <script src="/novo/master.js"></script>
 <link rel="stylesheet" href="/novo/turns.css">
 <script src="/novo/turns.js"></script>
@@ -162,8 +165,8 @@ function scheduleRefresh(){const request=routeNumber;clearTimeout(refreshTimer);
 function summary(ch){const s=ch.sheet||{},a=s.attrs||{},L=Number(s.char?.level??ch.level??1),m={pv:Math.max(0,(Number(a.CON)||0)*3+L),ps:Math.max(0,(Number(a.ESP)||0)+(Number(a.INT)||0)+L),pd:Math.max(0,(Number(a.CON)||0)+(Number(a.ESP)||0)+L)};const r=s.resources||{};return{level:L,pv:r.pv??m.pv,pvMax:m.pv,ps:r.ps??m.ps,psMax:m.ps,pd:r.pd??m.pd,pdMax:m.pd,def:(Number(a.DES)||0)+(Number(a.PER)||0)+(Number(a.CON)||0)+(Number(s.char?.armor)||0)}}
 function renderCampaign(){const master=currentRole==='master';$('#content').innerHTML=`<section class="panel"><div class="panel-head"><div><div class="meta"><span class="badge">${master?'Mestre':'Jogador'}</span>${systemBadge(currentCampaign)}${master?'<span class="badge live">tempo real</span>':''}</div><h2 style="margin-top:7px">${esc(currentCampaign.name)}</h2><div class="muted">${esc(currentCampaign.description||'')}</div></div>${master?`<div style="text-align:right"><div class="muted">Código de convite</div><div class="invite">${esc(currentCampaign.invite_code)}</div><button id="copyInvite" class="btn small">Copiar código</button></div>`:''}</div><div class="tabs" id="campaignTabs">${master?'<button class="tab" data-tab="session">Sessão</button><button class="tab" data-tab="players">Jogadores</button><button class="tab" data-tab="npcs">NPCs</button><button class="tab" data-tab="monsters">Monstros</button>':'<button class="tab" data-tab="players">Meus personagens</button>'}</div><div id="campaignBody"></div></section>`;if(master)$('#copyInvite').onclick=async()=>{await navigator.clipboard.writeText(currentCampaign.invite_code);toast('Código copiado.')};document.querySelectorAll('#campaignTabs .tab').forEach(t=>t.onclick=()=>{activeTab=t.dataset.tab;renderCampaignBody()});renderCampaignBody()}
 function renderCampaignBody(){if(!currentCampaign)return;document.querySelectorAll('#campaignTabs .tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===activeTab));if(activeTab==='session')renderSession();else if(activeTab==='players')renderPlayers();else if(activeTab==='npcs')renderLibrary('npc');else renderLibrary('monster')}
-function entityCard(ch,{master=false,kind=ch.kind,showMove=false}={}){const novo=QuimeraSystems.resolve(currentCampaign,ch)==="novo",s=novo?{level:ch.level}:summary(ch),folderOpts=folders.filter(f=>f.kind===kind||f.kind==='mixed').map(f=>`<option value="${f.id}" ${ch.folder_id===f.id?'selected':''}>${esc(f.name)}</option>`).join('');return `<article class="entity ${kind}" draggable="${master&&kind!=='player'}" data-char-id="${ch.id}"><div class="meta"><span class="badge">${kind==='player'?'Jogador':kind==='npc'?'NPC':'Monstro'}</span>${ch.is_in_scene?'<span class="badge live">Em cena</span>':''}</div><h3>${esc(ch.name)}</h3><div class="muted">${kind==='player'?esc(ch.player_name||ch.sheet?.char?.player||'Jogador não informado'):`NV ${s.level}`}</div>${novo?novoBars(ch.sheet):`<div class="bars"><div class="mini-stat"><b>${s.level}</b>NV</div><div class="mini-stat"><b>${s.pv}/${s.pvMax}</b>PV</div><div class="mini-stat"><b>${s.def}</b>DEF</div></div>`}<div class="entity-actions"><button class="btn primary small" data-open-sheet="${ch.id}">Abrir ficha</button>${novo&&currentRole==='master'?`<button class="btn small" data-quick="${ch.id}">Ajustar</button>`:''}${master&&kind!=='player'?`<button class="btn small" data-scene="${ch.id}">${ch.is_in_scene?'Tirar da cena':'Pôr em cena'}</button><button class="btn small" data-dup="${ch.id}">Duplicar</button>${showMove?`<select data-move="${ch.id}"><option value="">Sem pasta</option>${folderOpts}</select>`:''}`:''}</div></article>`}
-function bindEntityActions(){document.querySelectorAll('[data-quick]').forEach(b=>b.onclick=()=>novoAdjust(b.dataset.quick));document.querySelectorAll('[data-open-sheet]').forEach(b=>b.onclick=()=>location.href=`/ficha?id=${encodeURIComponent(b.dataset.openSheet)}`);document.querySelectorAll('[data-scene]').forEach(b=>b.onclick=async()=>{const ch=chars.find(x=>x.id===b.dataset.scene);await sb.from('characters').update({is_in_scene:!ch.is_in_scene}).eq('id',ch.id)});document.querySelectorAll('[data-dup]').forEach(b=>b.onclick=()=>duplicateCharacter(b.dataset.dup));document.querySelectorAll('[data-move]').forEach(s=>s.onchange=()=>sb.from('characters').update({folder_id:s.value||null}).eq('id',s.dataset.move));document.querySelectorAll('.entity[draggable="true"]').forEach(el=>{el.ondragstart=e=>{el.classList.add('dragging');e.dataTransfer.setData('text/plain',el.dataset.charId)};el.ondragend=()=>el.classList.remove('dragging')})}
+function entityCard(ch,{master=false,kind=ch.kind,showMove=false}={}){const novo=QuimeraSystems.resolve(currentCampaign,ch)==="novo",s=novo?{level:ch.level}:summary(ch),folderOpts=folders.filter(f=>f.kind===kind||f.kind==='mixed').map(f=>`<option value="${f.id}" ${ch.folder_id===f.id?'selected':''}>${esc(f.name)}</option>`).join('');return `<article class="entity ${kind}" draggable="${master&&kind!=='player'}" data-char-id="${ch.id}"><div class="meta"><span class="badge">${kind==='player'?'Jogador':kind==='npc'?'NPC':'Monstro'}</span>${ch.is_in_scene?'<span class="badge live">Em cena</span>':''}</div><h3>${esc(ch.name)}</h3><div class="muted">${kind==='player'?esc(ch.player_name||ch.sheet?.char?.player||'Jogador não informado'):`NV ${s.level}`}</div>${novo?novoBars(ch.sheet):`<div class="bars"><div class="mini-stat"><b>${s.level}</b>NV</div><div class="mini-stat"><b>${s.pv}/${s.pvMax}</b>PV</div><div class="mini-stat"><b>${s.def}</b>DEF</div></div>`}<div class="entity-actions"><button class="btn primary small" data-open-sheet="${ch.id}">Abrir ficha</button>${novo&&currentRole==='master'?`<button class="btn small" data-quick="${ch.id}">Ajustar</button><button class="btn small" data-secret="${ch.id}">Rolar em segredo</button>`:''}${master&&kind!=='player'?`<button class="btn small" data-scene="${ch.id}">${ch.is_in_scene?'Tirar da cena':'Pôr em cena'}</button><button class="btn small" data-dup="${ch.id}">Duplicar</button>${showMove?`<select data-move="${ch.id}"><option value="">Sem pasta</option>${folderOpts}</select>`:''}`:''}</div></article>`}
+function bindEntityActions(){document.querySelectorAll('[data-secret]').forEach(b=>b.onclick=()=>NovoSecret.open(b.dataset.secret));document.querySelectorAll('[data-quick]').forEach(b=>b.onclick=()=>novoAdjust(b.dataset.quick));document.querySelectorAll('[data-open-sheet]').forEach(b=>b.onclick=()=>location.href=`/ficha?id=${encodeURIComponent(b.dataset.openSheet)}`);document.querySelectorAll('[data-scene]').forEach(b=>b.onclick=async()=>{const ch=chars.find(x=>x.id===b.dataset.scene);await sb.from('characters').update({is_in_scene:!ch.is_in_scene}).eq('id',ch.id)});document.querySelectorAll('[data-dup]').forEach(b=>b.onclick=()=>duplicateCharacter(b.dataset.dup));document.querySelectorAll('[data-move]').forEach(s=>s.onchange=()=>sb.from('characters').update({folder_id:s.value||null}).eq('id',s.dataset.move));document.querySelectorAll('.entity[draggable="true"]').forEach(el=>{el.ondragstart=e=>{el.classList.add('dragging');e.dataTransfer.setData('text/plain',el.dataset.charId)};el.ondragend=()=>el.classList.remove('dragging')})}
 function renderPlayers(){const own=currentRole==='master'?chars.filter(c=>c.kind==='player'):chars.filter(c=>c.kind==='player'&&c.owner_user_id===user.id);$('#campaignBody').innerHTML=`<div class="panel-head"><div><h3 style="margin:0">${currentRole==='master'?'Personagens dos jogadores':'Seus personagens'}</h3><div class="muted">Clique para abrir a ficha completa. Alterações aparecem em tempo real.</div></div>${currentRole==='master'?'':`<button id="newPlayerChar" class="btn primary">+ Novo personagem</button>`}</div><div class="entity-grid" style="margin-top:12px">${own.map(c=>entityCard(c,{master:currentRole==='master'})).join('')||'<div class="empty">Nenhum personagem nesta campanha.</div>'}</div>`;bindEntityActions();if($('#newPlayerChar'))$('#newPlayerChar').onclick=()=>createCharacter('player')}
 function renderSession(){const list=[...chars.filter(c=>c.kind==='player'),...chars.filter(c=>c.kind!=='player'&&c.is_in_scene)];$('#campaignBody').innerHTML=`<div class="panel-head"><div><h3 style="margin:0">Sessão ao vivo</h3><div class="muted">Jogadores aparecem sempre. NPCs e monstros aparecem quando marcados como “Em cena”.</div></div></div><div class="scene-grid" style="margin-top:12px">${list.map(c=>entityCard(c,{master:true})).join('')||'<div class="empty">Nada em cena.</div>'}</div>`;bindEntityActions();
   if(currentRole==='master'&&currentCampaign.system_version==='novo'&&list.some(x=>x.kind==='player')){
@@ -195,20 +198,59 @@ function createCharacter(kind){
       `<div class="field"><label for="charFolder">Pasta</label>
       <select id="charFolder"><option value="">Sem pasta</option>${folderOpts}</select></div>`}
     ${novo?newOriginFields():''}
+    ${novo&&!isPlayer?`<details id="generator" style="margin-bottom:12px"><summary>Gerador de perfil (opcional)</summary>
+      <label>Perfil<select id="npcProfile">${['Em branco','Aleatório',...Object.keys(novoGenerator(QuimeraSystems,NovoTests).profiles)].map(n=>`<option>${esc(n)}</option>`).join('')}</select></label>
+      <label>NP<input id="npcNP" type="number" min="1" max="20" value="1"></label>
+      <label>PA disponíveis para treinamento<input id="npcPA" type="number" min="0" value="0"></label>
+      <p class="muted">Perfil sugere atributos e treina perícias com os PA informados. Confira antes de criar. Vantagens e poderes ficam para a edição da ficha.</p>
+      <div id="npcPreview" style="white-space:pre-line"></div>
+      <button type="button" id="rerollNPC" class="btn small">Gerar outra prévia</button>
+    </details>`:''}
     <button id="saveChar" class="btn primary" style="width:100%">Criar e abrir ficha</button>`);
   if(novo) bindOrigin();
-  const btn=$('#saveChar');
+  const btn=$('#saveChar'),generator=$('#generator');
+  let draft=null,chosenProfile=null;
+  function buildDraft(){
+    if(!generator)return;
+    try{
+      const base=QuimeraSystems.create($('#charName').value.trim()||'Sem nome','',$('#origin').value,$('#size').value,
+        $('#base').value==='Extraterrestre',$('#vigor').value,$('#traitField').classList.contains('hidden')?'':$('#trait').value);
+      const tool=novoGenerator(QuimeraSystems,NovoTests),requested=$('#npcProfile').value;
+      if(requested==='Aleatório'&&!chosenProfile){
+        const names=Object.keys(tool.profiles);
+        chosenProfile=names[Math.floor(Math.random()*names.length)];
+      }
+      const profile=requested==='Aleatório'?chosenProfile:requested;
+      draft=tool.generate(base,profile,$('#npcNP').valueAsNumber,$('#npcPA').valueAsNumber);
+      const d=QuimeraSystems.stats(draft),skills=Object.entries(draft.skills||{}).filter(([,v])=>v.length).map(([n,v])=>n+' '+v.length);
+      $('#npcPreview').textContent=profile+' · NP '+d.level+'\n'+Object.entries(d.a).map(([k,v])=>k+' '+v).join(' · ')+'\nPV '+d.max.pv+' · PS '+d.max.ps+' · PD '+d.max.pd+
+        '\nPontos livres '+d.left+' · PA restantes '+draft.char.pa+' · PA de criação '+draft.creation.extra+
+        '\n'+(skills.join(' · ')||'Sem treino');
+      btn.disabled=false;
+    }catch(e){draft=null;$('#npcPreview').textContent=e.message;btn.disabled=true}
+  }
+  if(generator){
+    const inputs=['npcProfile','npcNP','npcPA','origin','size','base','vigor','trait'];
+    inputs.forEach(k=>{const el=$('#'+k);if(el)el.addEventListener(el.tagName==='SELECT'?'change':'input',()=>{
+      if(k==='npcProfile')chosenProfile=null;
+      buildDraft();
+    })});
+    $('#rerollNPC').onclick=()=>{chosenProfile=null;buildDraft()};
+    buildDraft();
+  }
   btn.onclick=async()=>{
     if(btn.disabled || currentCampaign?.id!==selected.id)return;
     const name=$('#charName').value.trim();
     if(!name)return toast('Digite um nome.');
     const player=isPlayer?$('#playerName').value.trim():'';
-    const sheet=novo?QuimeraSystems.create(name,player,$('#origin').value,$('#size').value,
+    if(!isPlayer&&currentRole!=='master')return;
+    const sheet=generator?structuredClone(draft):novo?QuimeraSystems.create(name,player,$('#origin').value,$('#size').value,
       $('#base').value==='Extraterrestre',$('#vigor').value,
       $('#traitField').classList.contains('hidden')?'':$('#trait').value):defaultSheet(name,player);
+    if(generator){if(!sheet)return;sheet.char.name=name;}
     const payload={campaign_id:selected.id,owner_user_id:isPlayer?user.id:null,
       folder_id:isPlayer?null:($('#charFolder').value||null),kind,name,
-      player_name:player||null,level:1,sheet,created_by:user.id};
+      player_name:player||null,level:generator?sheet.char.level:1,sheet,created_by:user.id};
     btn.disabled=true;
     try {
       const {data,error}=await sb.from('characters').insert(payload).select().single();
