@@ -80,7 +80,8 @@ with sync_playwright() as pw:
     assert player.locator(".status-detail").count()==1
     assert player.locator(".resource-card .status-detail").count()==0
     expect(player.locator("#statusDetails")).not_to_have_attribute("open","")
-    player.get_by_text("Detalhes dos status",exact=True).click()
+    expect(player.locator("#statusDetails > summary")).to_contain_text("Detalhes dos status")
+    player.locator("#statusDetails > summary").click()
     expect(player.locator('[data-status-section=pv]')).to_contain_text("1 Regresso em perícias físicas")
     expect(player.locator('[data-status-section=pv] .current-stage')).to_contain_text("Saudável")
     expect(player.locator('[data-status-section=ps]')).to_contain_text("Reflexo Mental")
