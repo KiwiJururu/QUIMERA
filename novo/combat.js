@@ -35,25 +35,35 @@ function combatRules(R){
     if(!Object.hasOwn(effects,name)||!Number.isInteger(duration)||duration<0||duration>999)throw Error('Confira a condição e a duração.');
     const c=s.combat??fresh();
     c.conditions=c.conditions.filter(x=>x.name!==name);
-    if(!remove)c.conditions.push({name,duration,note:note.trim().slice(0,160)});
+    if(!remove){
+      c.conditions.push({name,duration,note:note.trim().slice(0,160)});
+      if(s.chi&&['Atordoado','Suprimido','Confuso','Paralisado','Caído'].includes(name))s.chiPending=true;
+    }
     s.combat=c;
   }
   function info(s){
     const c=read(s),d=R.stats(s);
     const blocked=has(s,'Atordoado')||has(s,'Surpreso');
-    const cost=(Number(c.reactions>0)+Number(d.state.pd!=null&&d.state.pd<=2))*(has(s,'Drenado')?2:1);
-    return {...c,left:Math.max(0,d.actions-c.spent),cost,canReact:!blocked&&!has(s,'Confuso')&&d.current.pd>=cost};
+    const reflex=d.state.ps!=null&&d.state.ps<=2?s.reflex:0;
+    const cost=(Number(c.reactions>0||reflex===4&&d.state.ps<=1)+Number(d.state.pd!=null&&d.state.pd<=2))*(has(s,'Drenado')?2:1);
+    return {...c,left:d.actions?Math.max(0,d.actions+(c.extraActions||0)-c.spent):0,cost,canReact:!blocked&&!has(s,'Confuso')&&(d.current.pd>=cost||d.hot&&d.current.pv>=cost)};
   }
-  function act(s,op){
+  function act(s,op,preferPV=false){
     const c=structuredClone(read(s)),d=info(s);
     if(op==='turn'){
-      c.spent=0;c.attacks=0;c.guard=false;c.aim=false;
+      if(s.chi&&s.chiPending)throw Error('Resolva a quebra de concentração na aba Poderes antes de renovar o turno.');
+      if(s.chi){
+        if(c.chiFocused)c.chiHeld=true;
+        else {s.chi=0;delete s.chiPending;c.chiHeld=false}
+        c.chiFocused=false;
+      }
+      c.spent=0;c.attacks=0;c.guard=false;c.aim=false;c.extraActions=0;c.moveBoost=0;
     }else if(op==='round'){
       c.reactions=0;
       c.conditions=c.conditions.filter(x=>x.name!=='Surpreso'&&(!x.duration||--x.duration>0));
     }else if(op==='react'){
       if(!d.canReact)throw Error('Sem reação disponível.');
-      if(d.cost)R.adjust(s,'pd',R.stats(s).current.pd-d.cost);
+      if(d.cost)payPD(s,d.cost,true,preferPV);
       c.reactions++;
     }else if(op==='open')c.guard=false;
     else if(op==='restore')c.spent=Math.max(0,c.spent-1);
@@ -67,6 +77,47 @@ function combatRules(R){
       if(op==='ranged')c.aim=false;
     }
     s.combat=c;
+  }
+  function pdCost(s,n){
+    return n*(has(s,'Drenado')?2:1);
+  }
+  function payPD(s,amount,alreadyAdjusted=false,preferPV=false){
+    const cost=alreadyAdjusted?amount:pdCost(s,amount),d=R.stats(s);
+    if(!Number.isSafeInteger(cost)||cost<0)throw Error('Custo inválido.');
+    if(!cost)return {cost:0,key:'pd'};
+    const key=preferPV&&d.hot?'pv':'pd';
+    if(d.current[key]==null||d.current[key]<cost)
+      throw Error(key.toUpperCase()+' insuficientes.');
+    R.adjust(s,key,d.current[key]-cost);
+    return {cost,key};
+  }
+  function extra(s,op,amount=1,preferPV=false){
+    const d=R.stats(s),c=structuredClone(read(s));
+    if(has(s,'Exausto')||!d.actions||['partial','enhance'].includes(op)&&d.state.pv!=null&&d.state.pv<=1)
+      throw Error('Seu estado impede habilidades extras de PD.');
+    const apathy=s.reflex===4&&d.state.ps!=null&&d.state.ps<=2;
+    let price;
+    if(op==='again'){
+      if((c.extraActions||0)>=2||apathy||d.state.pd!=null&&d.state.pd<=2)
+        throw Error('Mais uma Vez indisponível.');
+      c.extraActions=(c.extraActions||0)+1;
+      price=2;
+    }else if(op==='move'){
+      if((c.moveBoost||0)>=4||d.state.pd!=null&&d.state.pd<=1||!d.movement)
+        throw Error('Movimentar no Limite indisponível.');
+      c.moveBoost=(c.moveBoost||0)+1;
+      price=c.moveBoost;
+    }else if(op==='enhance'){
+      if(![1,2,3].includes(amount)||d.state.pd!=null&&d.state.pd<=1)throw Error('Aprimoramento indisponível.');
+      price=[0,1,3,6][amount];
+    }else if(op==='deny')price=5;
+    else if(op==='partial'){
+      if(apathy||![1,2,3,4,5].includes(amount))throw Error('Forçar sucesso indisponível.');
+      price=Math.max(1,amount-(s.char.origin==='Humano'?1:0));
+    }else throw Error('Habilidade inválida.');
+    const paid=payPD(s,price,false,preferPV);
+    s.combat=c;
+    return paid;
   }
   function award(s,amount){
     if(!Number.isSafeInteger(amount)||amount<=0)throw Error('Informe uma quantidade positiva de PA.');
@@ -98,7 +149,7 @@ function combatRules(R){
     if(item){
       const miss=roll.result==='Falha'||roll.result==='Desastre';
       const pending=roll.result==='Decisão do mestre';
-      const extra=mode==='melee'?Math.max(0,...roll.values):roll.margin;
+      const extra=mode==='melee'?Math.max(0,...(roll.keptValues||roll.values)):roll.margin;
       const base=p.gun?p.gun.damage*(p.adjacent?2:1):item.damage;
       const raw=p.gun?base:extra==null?null:base+Math.max(0,extra);
       text=' · '+item.name+' · ';
@@ -144,9 +195,10 @@ function combatRules(R){
   }
   function applyHit(s,h,value=h.after){
     if(h.before!==value)R.adjust(s,h.key,value);
+    if(s.chi&&value<h.before)s.chiPending=true;
     if(h.burn)condition(s,'Em Chamas',0);
     if(h.cleanse)condition(s,'Possuído',0,'',true);
   }
-  return {weaponMode,attackPlan,strike,aspects,hit,applyHit,effects,condition,info,act,award,has,read};
+  return {payPD,pdCost,extra,weaponMode,attackPlan,strike,aspects,hit,applyHit,effects,condition,info,act,award,has,read};
 }
 if(typeof module!=='undefined')module.exports=combatRules;

@@ -1,5 +1,5 @@
 // Páginas 25–29. Cálculos puros para a prévia, pagamentos apenas na confirmação.
-function powerRules(rules,tests){
+function powerRules(rules,tests,C){
   const bases={Menor:2,Padrão:3,Forte:5,Extremo:7,Devastador:10,Cataclísmico:12};
   const scales={Pessoal:1,Grupo:1.5,Amplo:2,Massivo:3,Colossal:4};
   const discounts={'Ativável':1,'Condição':2,'Recarga':2,'Custo pesado':2,'Restrição rígida':3};
@@ -22,7 +22,7 @@ function powerRules(rules,tests){
     const subtotal=Math.max(base/2,base+extra-discount);
     const raw=subtotal*scale;
     const total=Number.isInteger(raw)?raw:p.round==='up'?Math.ceil(raw):p.round==='down'?Math.floor(raw):null;
-    const eligible=index===-1&&!list(s).length&&base<=5;
+    const eligible=index===-1&&!s.creation.closed&&!list(s).length&&base<=5;
     const credit=old?.total??(eligible&&p.free?base:0);
     return {base,scale,extra,discount,subtotal,raw,total,eligible,credit,
       due:total==null?null:Math.max(0,total-credit)};
@@ -77,26 +77,101 @@ function powerRules(rules,tests){
       !over||tier<2?'':tier===2?'Revés no acerto. Transbordando 3 após disparar.':'Revés e 1 Regresso no acerto. Transbordando 5 após disparar.';
     return {n,threshold,effect,risk,over,auto:tier===4&&over};
   }
-  function charge(s,full=false){
-    const pd=full?rules.stats(s).actions:1;
+  function ensure(s,actions){
+    if(spiritual(s)&&C.has(s,'Suprimido'))throw Error('O Chi e os poderes espirituais estão suprimidos.');
+    if(actions>C.info(s).left)throw Error('Ações insuficientes.');
+  }
+  function consume(s,actions){
+    for(let i=0;i<actions;i++)C.act(s,'action');
+  }
+  function transaction(s,fn){
+    const copy=structuredClone(s),result=fn(copy);
+    for(const key of Object.keys(s))if(!Object.hasOwn(copy,key))delete s[key];
+    Object.assign(s,copy);return result;
+  }
+  function overflow(s,random){
+    if(!C.has(s,'Transbordando'))return 0;
+    const die=1+Math.floor(random()*4),d=rules.stats(s);
+    if(d.current.pv==null||d.current.ps==null)throw Error('Defina PV e PS para resolver Transbordando.');
+    rules.adjust(s,'pv',d.current.pv-die);
+    rules.adjust(s,'ps',d.current.ps-die);
+    C.condition(s,'Transbordando',0,'',true);
+    return die;
+  }
+  function use(s,index,preferPV=false,random=Math.random){
+    return transaction(s,draft=>activate(draft,index,preferPV,random));
+  }
+  function activate(s,index,preferPV,random){
+    const p=list(s)[index];
+    if(!p)throw Error('Habilidade ausente.');
+    ensure(s,p.actions);
+    consume(s,p.actions);
+    const cost=p.resource==='pd'?C.payPD(s,p.pd,false,preferPV):(spend(s,p.pd,'pv'),{cost:p.pd,key:'pv'});
+    return {...cost,overflow:spiritual(s)?overflow(s,random):0};
+  }
+  function charge(s,full=false,preferPV=false){
+    return transaction(s,draft=>accumulate(draft,full,preferPV));
+  }
+  function accumulate(s,full,preferPV){
+    if(s.chiPending)throw Error('Resolva a quebra de concentração primeiro.');
+    const c=C.info(s),pd=full?c.left:1;
+    ensure(s,pd);
+    if(full&&(c.spent||!pd))throw Error('Máximo Potencial exige o turno inteiro.');
     if(full&&!potential(s))throw Error('Exige Máximo Potencial.');
     const next=chi(s,(s.chi||0)+pd*(full?2:1));
-    spend(s,pd);
+    consume(s,pd);
+    const cost=C.payPD(s,pd,false,preferPV);
+    s.combat.chiFocused=true;
     if(next.auto){
       rules.adjust(s,'pv',0);
       rules.adjust(s,'pd',0);
+      s.combat.chiFocused=false;s.combat.chiHeld=false;delete s.chiPending;
     }
     s.chi=next.auto?0:next.n;
-    return next;
+    return {...next,cost};
+  }
+  function sustain(s){
+    if(!s.chi)throw Error('Sem cargas.');
+    if(s.chiPending)throw Error('Resolva a quebra de concentração primeiro.');
+    ensure(s,1);consume(s,1);s.combat.chiFocused=true;
+  }
+  function clear(s){
+    s.chi=0;delete s.chiPending;
+    if(s.combat){s.combat.chiFocused=false;s.combat.chiHeld=false;}
+  }
+  function fire(s,random=Math.random){return transaction(s,draft=>discharge(draft,random))}
+  function discharge(s,random){
+    if(!s.chi)throw Error('Sem cargas.');
+    if(s.chiPending)throw Error('Resolva a quebra de concentração primeiro.');
+    const c=chi(s);
+    ensure(s,1);consume(s,1);clear(s);
+    const released=overflow(s,random);
+    if(c.risk.includes('Transbordando')){
+      C.condition(s,'Transbordando',0,c.risk);
+    }
+    return {...c,overflow:released};
+  }
+  function breakFocus(s,success,raw=0){
+    if(!s.chi)throw Error('Sem cargas.');
+    if(success&&rules.stats(s).actions>0){delete s.chiPending;return 'Concentração mantida.'}
+    const c=chi(s);
+    if(c.over){
+      if(!Number.isSafeInteger(raw)||raw<1)throw Error('Informe o dano base da autoexplosão.');
+      const hit=C.hit(s,'direct',raw,'Neutro');
+      C.applyHit(s,hit,hit.after);
+      C.condition(s,'Caído',0);
+    }
+    clear(s);
+    return c.over?'Autoexplosão · cargas dissipadas e Caído aplicado.':'Cargas dissipadas.';
   }
   function spiral(s,a,b,c){
-    if(!spiritual(s))throw Error('Exige Espírito.');
+    if(!spiritual(s)||C.has(s,'Suprimido'))throw Error('Espiral indisponível.');
     const cost=count(a)+count(b)+count(c);
     if(cost<1||cost>3)throw Error('Escolha de 1 a 3 acúmulos no total.');
     const text=[a&&`+${2*a} dano e ${2*a} penetração`,b&&`${3*b} m de raio ou cone, empurrão de ${1.5*b} m`,
       c&&`alcance +${3*c} m corpo a corpo ou +${9*c} m à distância`].filter(Boolean).join(' · ');
     return {cost,text};
   }
-  return {bases,scales,discounts,list,limit,spiritual,potential,quote,learn,reverse,spend,chi,charge,spiral};
+  return {use,sustain,clear,fire,breakFocus,bases,scales,discounts,list,limit,spiritual,potential,quote,learn,reverse,spend,chi,charge,spiral};
 }
 if(typeof module!=='undefined')module.exports=powerRules;

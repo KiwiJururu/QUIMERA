@@ -172,7 +172,8 @@ const QuimeraSystems = (() => {
     const conditions=(sheet.combat?.conditions||[]).map(x=>x.name);
     const stopped=conditions.some(x=>['Agarrado','Imobilizado','Atordoado','Paralisado','Sem Gravidade'].includes(x));
     const unable=conditions.some(x=>['Atordoado','Surpreso','Transe'].includes(x));
-    const movement=stopped?0:Math.max(1.5,(base+1.5*mastery(a.DES)-(a.DES<0?1.5:0))*(conditions.includes('Caído')?0.5:1)*(conditions.includes('Drenado')?0.5:1)*(wounded?0.5:1)*(bag.heavy?0.5:1)*(bag.load===2?0.5:1)-(bag.load===1?1.5:0));
+    const movementBase=stopped?0:Math.max(1.5,(base+1.5*mastery(a.DES)-(a.DES<0?1.5:0))*(conditions.includes('Caído')?0.5:1)*(conditions.includes('Drenado')?0.5:1)*(wounded?0.5:1)*(bag.heavy?0.5:1)*(bag.load===2?0.5:1)-(bag.load===1?1.5:0));
+    const movement=movementBase*(1+0.5*Math.min(4,sheet.combat?.moveBoost||0));
     return {bag,ref,rd,rdm,state,names,effects,hot,conditions,actions:unable?0:loseAction?2:3,a,max,current,level,imposition,stealth,armor,
       limit:level<=5?8:level<=10?12:level<=15?16:18,
       left:1+level-Object.values(sheet.attrs).reduce((sum,n)=>sum+n,0),
@@ -181,6 +182,25 @@ const QuimeraSystems = (() => {
       slots:Object.values(a).reduce((sum,n)=>sum+mastery(n),0)
     };
   }
-  return {startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
+  function changeAttribute(s,key,delta,slots=0){
+    const d=stats(s);
+    if(!Object.hasOwn(s.attrs,key)||![-1,1].includes(delta))throw Error('Atributo inválido.');
+    if(delta<0&&s.creation.closed)throw Error('Criação encerrada. Reabra somente para correção.');
+    const raw=s.attrs[key]+delta,next=d.a[key]+delta;
+    if(raw< -5||next>d.limit||delta>0&&d.left<1)throw Error('Limite de atributos atingido.');
+    if(mastery(next)<slots)throw Error('Esse marco sustenta uma vantagem. Desfaça a compra antes de reduzir.');
+    s.attrs[key]=raw;
+  }
+  function finalize(s){
+    if(stats(s).left!==0)throw Error('Distribua todos os pontos de atributo antes de encerrar a criação.');
+    s.creation.closed=true;
+  }
+  function advance(s){
+    const d=stats(s);
+    if(d.level>=20||s.char.pa<d.paLimit)throw Error('NP máximo ou PA insuficientes.');
+    s.char.pa-=d.paLimit;
+    s.char.level++;
+  }
+  return {changeAttribute,finalize,advance,startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
 })();
 if (typeof module !== 'undefined') module.exports = QuimeraSystems;

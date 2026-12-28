@@ -1,5 +1,5 @@
-function powerPanel({root,esc,options,rules,tests,get,changed,locked}){
-  const P=powerRules(rules,tests),$=selector=>root.querySelector(selector);
+function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
+  const P=powerRules(rules,tests,C),$=selector=>root.querySelector(selector);
   let notice='';
   const pools=s=>[['live','Jogo · '+s.char.pa+' PA'],['creation','Criação · '+s.creation.extra+' PA extras']];
   const choices=(obj,suffix)=>Object.entries(obj).map(([name,n])=>[name,name+' · '+n+suffix]);
@@ -43,13 +43,16 @@ function powerPanel({root,esc,options,rules,tests,get,changed,locked}){
   function chiPanel(s,d){
     const c=P.chi(s);
     return `<section><h2>Chi · ${c.n} cargas</h2>
-      <p>Limiar ${c.threshold} · ${d.current.pd??'—'} PD restantes</p>
+      <p>Limiar ${c.threshold} · ${d.current.pd??'—'} PD restantes · ${C.info(s).left} ações livres</p>
+      ${s.chiPending?'<p class="effect">Quebra de concentração pendente. Resolva antes de disparar.</p>':''}
       <p>${c.effect}</p>${c.risk?`<p class="effect">${c.risk}</p>`:''}
       ${c.n>=3?'<p class="effect">Aura exposta. Sem furtividade.</p>':''}
       <div class="dice"><button data-op="charge">+1 carga · 1 PD</button>
-        ${P.potential(s)?`<button data-op="full">Máximo Potencial · ${d.actions} PD</button>`:''}
-        ${c.n?'<button data-op="fire">Disparar</button><button data-op="clear">Dissipar</button>':''}</div>
+        ${P.potential(s)?`<button data-op="full">Máximo Potencial · ${C.pdCost(s,C.info(s).left)} PD</button>`:''}
+        ${c.n?'<button data-op="fire">Disparar · 1 ação</button><button data-op="sustain">Sustentar · 1 ação</button><button data-op="clear">Dissipar</button>':''}</div>
       ${c.n?`<p>Quebra de concentração · Compostura ou Postura CD ${10+c.n}. ${c.over?'Falha acima do limiar causa autoexplosão pelo dano base, ignorando RD, e Caído. Resolva com o mestre.':'Se falhar, dissipe as cargas.'}</p>
+      <div class="dice"><button data-op="posture">Testar Postura</button><button data-op="composure">Testar Compostura</button></div>
+      <div class="dice"><button data-op="focusOK">Manter concentração</button><button data-op="focusFail">Registrar quebra</button></div>
       <p>Sustente com 1 ação por turno ou dissipe as cargas. Ao encerrar carregando, reações com rolagem sofrem Revés e Bloquear vale metade.</p>`:''}
       <details><summary>Espiralar golpe</summary>
         <p>Até três acúmulos. Cada um custa 1 PD.</p>
@@ -60,7 +63,9 @@ function powerPanel({root,esc,options,rules,tests,get,changed,locked}){
   function html(d){
     const s=get(),powers=P.list(s),limit=P.limit(s);
     return `<section><h2>${P.spiritual(s)?'Poderes':'Linhagem'} · ${powers.length}/${limit}</h2>
-      <p>${P.spiritual(s)?'Técnicas espirituais':'Modificações corporais'} · NP ${s.char.level}</p>
+      <p>${P.spiritual(s)?'Técnicas espirituais':'Modificações corporais'} · NP ${s.char.level} · ${C.info(s).left} ações disponíveis</p>
+      ${d.hot?'<label><input type="checkbox" id="powerPV"> Usar PV no lugar de PD (superaquecimento)</label>':''}
+      ${d.conditions.includes('Suprimido')&&P.spiritual(s)?'<p class="effect">Poderes espirituais suprimidos.</p>':''}
       ${powers.length>limit?`<p class="effect">${powers.length-limit} acima do limite natural. Confira as marcas de instabilidade.</p>`:''}
       ${!s.powerDraft?'<button data-op="new" class="primary">Criar habilidade</button>':''}
       <output id="powerNotice" aria-live="polite">${esc(notice)}</output></section>
@@ -141,7 +146,7 @@ function powerPanel({root,esc,options,rules,tests,get,changed,locked}){
         try{
           const {cost,text}=calculate();
           if(!confirm(`Gastar ${cost} PD para este golpe?`))return;
-          P.spend(s,cost);
+          C.payPD(s,cost,false,!!$('#powerPV')?.checked);
           finish('Espiral · '+text);
         }catch(err){alert(err.message)}
       };
@@ -185,22 +190,41 @@ function powerPanel({root,esc,options,rules,tests,get,changed,locked}){
           finish('Reversão dominada · '+item.name);
         }
         if(op==='use'){
-          if(item.pd&&!confirm(`Usar ${item.name} por ${item.pd} ${item.resource.toUpperCase()}?`))return;
-          P.spend(s,item.pd,item.resource);
-          finish(`${item.name} · ${item.actions} ações. Aplique os efeitos na mesa.`);
+          const price=item.resource==='pd'?C.pdCost(s,item.pd):item.pd,resource=item.resource==='pd'&&$('#powerPV')?.checked?'PV':item.resource.toUpperCase();
+          if(!confirm(`Usar ${item.name} por ${item.actions} ações e ${price} ${resource}?${C.has(s,'Transbordando')&&P.spiritual(s)?' Aplique +1 Progresso e será descontado 1d4 de PV e PS.':''}`))return;
+          const paid=P.use(s,index,!!$('#powerPV')?.checked);
+          finish(`${item.name} · ${item.actions} ações e ${paid.cost} ${paid.key.toUpperCase()} gastos. ${paid.overflow?'Transbordando · '+paid.overflow+' de PV e PS. ':''}Aplique os efeitos na mesa.`);
         }
         if(op==='charge'||op==='full'){
-          const full=op==='full',amount=full?rules.stats(s).actions:1;
+          const full=op==='full',amount=full?C.info(s).left:1;
           const next=P.chi(s,(s.chi||0)+amount*(full?2:1));
-          if(!confirm(`Gastar ${amount} PD? ${next.effect}. ${next.risk}`))return;
-          P.charge(s,full);
+          if(!confirm(`Gastar ${C.pdCost(s,amount)} ${$('#powerPV')?.checked?'PV':'PD'} e ${amount} ação(ões)? ${next.effect}. ${next.risk}`))return;
+          P.charge(s,full,!!$('#powerPV')?.checked);
           finish(next.auto?next.effect+' · '+next.risk:`${next.n} cargas acumuladas.`);
+        }
+        if(op==='sustain'){P.sustain(s);finish('Concentração sustentada neste turno.');return}
+        if(op==='posture'||op==='composure'){
+          const d=rules.stats(s),name=op==='posture'?'Postura':'Compostura',attr=op==='posture'?('CON' in d.a?'CON':'EXI'):'ESP';
+          if(!d.actions){feedback('Sem ações por condição. Registre a quebra automaticamente.');return}
+          const p=tests.plan(s,d,{attr,selected:tests.level(s,name)?[{name,shift:0}]:[],edge:0,shift:0});
+          const r=tests.roll(p,10+s.chi,d.state.ps!=null&&d.state.ps<=1);
+          feedback(name+' · '+r.total+' contra CD '+(10+s.chi)+' · '+r.result+tests.pressureText(r)+'. Registre o desfecho.');return;
+        }
+        if(op==='focusOK'||op==='focusFail'){
+          const success=op==='focusOK'&&rules.stats(s).actions>0;
+          if(!confirm('Registrar '+(success?'concentração mantida':'quebra de concentração')+'?'))return;
+          let raw=0;
+          if(!success&&P.chi(s).over){
+            const value=prompt('Informe o dano base da autoexplosão, sem RD.');if(value===null)return;raw=Number(value);
+          }
+          finish(P.breakFocus(s,success,raw));return;
         }
         if(op==='fire'||op==='clear'){
           const c=P.chi(s);
           if(!confirm(`${op==='fire'?'Disparar':'Dissipar'} ${c.n} cargas?`))return;
-          s.chi=0;
-          finish(op==='fire'?c.effect+' '+c.risk:'Cargas dissipadas.');
+          const fired=op==='fire'?P.fire(s):null;
+          if(!fired)P.clear(s);
+          finish(fired?fired.effect+' '+fired.risk+(fired.overflow?' · Transbordando anterior: '+fired.overflow+' de PV e PS.':''):'Cargas dissipadas.');
         }
       }catch(err){alert(err.message)}
     };

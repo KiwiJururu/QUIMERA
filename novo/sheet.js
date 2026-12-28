@@ -134,12 +134,12 @@ function openNovoSheet({character,campaign},client) {
       return `1d6 → ${index+1}. ${insanity[index]}`;
     }
     const name=key==='ps'||'EXI' in d.a?'Compostura':'Fortitude';
-    const target=key==='ps'?12+2*(sheet.pressure||0):10+(sheet.round||1);
+    const target=key==='ps'?12+2*Math.min(3,sheet.pressure||0):10+(sheet.round||1);
     const selected=T.level(sheet,name)?[{name,shift:0}]:[];
     const p=T.plan(sheet,d,{attr:'DES',selected,edge:0,shift:0});
     p.attribute=0;
     const r=T.roll(p,target,d.state.ps!=null&&d.state.ps<=1);
-    return `${name} · d20 (${r.chosen})${r.values.map(n=>' + '+n).join('')} = ${r.total} contra CD ${target} · ${r.result}. Confirme as consequências com o mestre.`;
+    return `${name} · d20 (${r.chosen})${r.values.map(n=>' + '+n).join('')} = ${r.total} contra CD ${target} · ${r.result}${T.pressureText(r)}. Confirme as consequências com o mestre.`;
   }
   function conditionPanel(d){
     const spirit='EXI' in d.a;
@@ -164,7 +164,7 @@ function openNovoSheet({character,campaign},client) {
         <div class="dice"><button data-emergency="insanity">Insanidade · 1d6</button>
         <button data-emergency="ps">Testar Compostura</button></div>`:''}
       <output id="emergency" aria-live="polite"></output>
-      <div class="row">Pressão ${counter('pressure',pressure,0,Infinity,'pressão')}</div>
+      <div class="row">Pressão ${counter('pressure',pressure,0,3,'pressão')}</div>
       <div class="row">${spirit?'Fissuras':'Ferimentos'} ${counter('scars',scars,0,4,'marcas')}</div>
       ${config.length?`<details ${config.some(k=>d.state[k]==null)?'open':''}><summary>Distribuição dos marcos</summary>
       <p>O total deixa resto 2. Confirme com o mestre onde colocar o segundo ponto, do vazio ao cheio.</p>
@@ -263,13 +263,15 @@ function openNovoSheet({character,campaign},client) {
   function attributes(d){
     return `<section><h2>Distribuir pontos</h2>
       <p>${d.left} livres · Limite ${d.limit} · ${d.slots} espaços de vantagem</p>
+      <p>${sheet.creation.closed?'Criação encerrada · aumente atributos com os pontos recebidos ao evoluir.':'Criação aberta · revise atributos e a habilidade inicial.'}</p>
+      ${sheet.creation.closed?'<button id="reopenCreation">Reabrir para correção</button>':`<button id="finishCreation" ${d.left!==0?'disabled':''}>Encerrar criação</button>`}
       ${Object.entries(d.a).map(([k,n])=>{
         const [name,condition]=rules.attributes[k];
         return `<div class="row"><div class="grow"><strong>${name}</strong>
           <small>${k}${sheet.char.bonus===k?' · +1 racial':''}</small>
           ${n<0?`<small class="warning">${condition}</small>`:''}
           ${n>=4?`<small>Maestria ${rules.mastery(n)}</small>`:''}</div>
-          ${counter(k,n,-5,d.left>0?d.limit:n,name)}</div>`;
+          ${counter(k,n,sheet.creation.closed?n:-5+Number(sheet.char.bonus===k),d.left>0?d.limit:n,name)}</div>`;
       }).join('')}
       <details><summary>Distribuição de criação</summary><p>Você começa com dois pontos e recebe um por nível adicional. Reduzir um atributo libera um ponto e valores negativos ativam condições. A prévia mantém a edição de criação aberta.</p></details>
       </section>
@@ -284,6 +286,30 @@ function openNovoSheet({character,campaign},client) {
   }
   const T=NovoTests;
   let weapon=null,range='normal',support=false,moving=false;
+  let testKind='single',defending=false,helpers=[],enhance=0,lastTest=null,usePV=false;
+  function groupPanel(d){
+    const paranoia=sheet.reflex===1&&d.state.ps!=null&&d.state.ps<=2;
+    return `<label>Tipo de teste<select id="testKind">${options([['single','Individual'],['opposed','Oposto'],['group','Conjunto']],testKind)}</select></label>
+      ${testKind==='opposed'?`<label><input type="checkbox" id="defending" ${defending?'checked':''}> Sou o defensor (vence o empate)</label>`:''}
+      ${testKind==='group'?`<p>Cada ajudante rola 1d20. Informe o resultado, Amizade com o líder e soma de Ódio contra envolvidos.</p>
+      ${paranoia?'<p class="effect">Paranoia · sem bônus de ajuda.</p>':''}
+      ${helpers.map((h,i)=>`<div class="skill"><div class="row"><strong>Ajudante ${i+1}</strong><button data-help-remove="${i}">Retirar</button></div>
+        <div class="pair"><label>d20<input type="number" min="1" max="20" data-help="die" data-n="${i}" value="${h.die}"></label>
+        <button data-help-roll="${i}">Rolar d20</button>
+        <label>Amizade<input type="number" min="0" max="999" data-help="bond" data-n="${i}" value="${h.bond}"></label>
+        <label>Ódio<input type="number" min="0" max="999" data-help="hate" data-n="${i}" value="${h.hate}"></label></div></div>`).join('')}
+      <button id="addHelper" ${helpers.length>=20?'disabled':''}>Adicionar ajudante</button>
+      <output id="teamTotal">${teamText(d)}</output>`:''}`;
+  }
+  function teamText(d){
+    try{const t=T.teamwork(helpers,sheet.reflex===1&&d.state.ps!=null&&d.state.ps<=2);return 'Ajuda +'+t.help+' · Ódio −'+t.hate+' · Total '+t.net}
+    catch(e){return e.message}
+  }
+  function partialCosts(r){
+    if(!r||!['Falha','Desastre'].includes(r.result))return [];
+    if(r.result==='Desastre')return [5];
+    return r.margin<=-5?[2,3,4]:[1,2];
+  }
   function selectWeapon(item=null){
     weapon=item;range='normal';support=false;moving=false;
   }
@@ -301,6 +327,7 @@ function openNovoSheet({character,campaign},client) {
     let problem='',shot={edge:0,cost:0};
     if(config.attack)try{shot=C.attackPlan(sheet,config.attack,weapon,range,support,moving)}catch(e){problem=e.message}
     config.weaponEdge=shot.edge;
+    config.enhance=config.selected.length?enhance:0;
     const p=T.plan(sheet,d,config);
     const turn=C.info(sheet);
     const secret=d.state.ps!=null&&d.state.ps<=2&&(config.attr==='PER'||config.selected.some(x=>['Investigação','Observação'].includes(x.name)));
@@ -315,9 +342,10 @@ function openNovoSheet({character,campaign},client) {
         ${weapon?.kind==='Arco ou arremesso'?'<p>Informe o REF para calcular a margem. Desconte flechas e arremessos manualmente.</p>':''}
         ${problem?`<p class="effect">${esc(problem)}</p>`:''}
         ${turn.attacks&&config.selected.length>1?`<label>Aplicar Regressos em<select id="attackTarget">${options(config.selected.map((x,i)=>[i,x.name]),config.target)}</select></label>`:''}`:''}
+      ${!config.attack?groupPanel(d):''}
       ${C.has(sheet,'Confuso')?'<p>Confuso · máximo de uma perícia.</p>':''}
       <div class="pair"><label>Atributo<select id="attribute">${options(Object.entries(d.a).map(([k,n])=>[k,k+' ('+n+')']),config.attr)}</select></label>
-      <label>${config.attack?"REF do alvo (opcional)":"CD opcional"}<input type="number" id="cd" placeholder="Sem CD" value="${esc(cd)}"></label></div>
+      <label>${config.attack?"REF do alvo (opcional)":testKind==="opposed"?"Total do adversário":"CD opcional"}<input type="number" id="cd" placeholder="Sem CD" value="${esc(cd)}"></label></div>
       ${p.loadPenalty?'<p class="effect">Revés por sobrecarga incluído na rolagem.</p>':''}
       <label>Vantagem após anulações<select id="edge">${options([[-2,'Revés extremo'],[-1,'Revés'],[0,'Normal'],[1,'Trunfo'],[2,'Trunfo extremo']],config.edge)}</select></label>
       ${config.selected.map((pick,i)=>{
@@ -329,10 +357,15 @@ function openNovoSheet({character,campaign},client) {
           ${skill.family==='Físicas'&&d.state.pv!=null&&d.state.pv<=2?'<p>Ferido · 1 Regresso aplicado.</p>':''}
           <select aria-label="Ajuste de ${skill.name}" data-shift="${i}">${options(steps,pick.shift)}</select>`;
       }).join('')||`<label>Teste puro<select id="pure">${options(steps,config.shift)}</select></label>`}
+      ${config.selected.length?`<label>Aprimoramento da primeira perícia<select id="enhance">${options([[0,'Nenhum'],[1,'+1 Progresso · '+C.pdCost(sheet,1)+' PD'],[2,'+2 Progressos · '+C.pdCost(sheet,3)+' PD'],[3,'+3 Progressos · '+C.pdCost(sheet,6)+' PD']],enhance)}</select></label>
+        <p>O aprimoramento não gera dado extra.</p>`:''}
+      ${d.hot?`<label><input type="checkbox" id="usePV" ${usePV?'checked':''}> Usar PV para o gasto extra de PD (superaquecimento)</label>`:''}
+      ${p.pressure?`<p class="effect">Dado de Pressão d${p.pressure} · descarta dados menores.</p>`:''}
       <p>${[`${1+Math.abs(p.edge)}d${p.main}`,config.attr+' ('+p.attribute+')',...p.bonus.map(n=>'d'+n)].join(' + ')}</p>
       ${secret?'<p class="effect">Teste secreto. Peça ao mestre para rolar em particular.</p>':
       `<button id="rollTest" class="primary" ${config.attack&&(!turn.left||conflict||problem)?'disabled':''}>${config.attack?'Atacar · 1 ação':'Rolar teste'}</button>`}
       <output id="result" aria-live="polite">${secret?'':esc(result)}</output>
+      ${!secret&&!config.attack&&testKind==='single'&&partialCosts(lastTest).length?`<div class="dice">${partialCosts(lastTest).map(n=>`<button data-partial="${n}">Forçar parcial · ${C.pdCost(sheet,Math.max(1,n-(sheet.char.origin==='Humano'?1:0)))} PD</button>`).join('')}</div>`:''}
       <p>Escolha até duas perícias treinadas abaixo. A rolagem fica neste dispositivo.</p>
     </section>
     <section><h2>Perícias</h2>
@@ -358,9 +391,18 @@ function openNovoSheet({character,campaign},client) {
     $('#search').oninput=e=>{search=e.target.value;drawCatalog()};
     $('#owned').onchange=e=>{owned=e.target.checked;drawCatalog()};
     $('#pool').onchange=e=>{pool=e.target.value;drawCatalog()};
-    $('#cd').oninput=e=>{cd=e.target.value;$('#result').textContent=result=''};
-    function refresh(){result='';render()}
+    $('#cd').oninput=e=>{cd=e.target.value;lastTest=null;$('#result').textContent=result='';root.querySelectorAll('[data-partial]').forEach(b=>b.remove())};
+    function refresh(){lastTest=null;result='';render()}
     $('#attackMode').onchange=e=>{config.attack=e.target.value;selectWeapon();refresh()};
+    if($('#testKind'))$('#testKind').onchange=e=>{testKind=e.target.value;refresh()};
+    if($('#defending'))$('#defending').onchange=e=>{defending=e.target.checked;refresh()};
+    if($('#enhance'))$('#enhance').onchange=e=>{enhance=+e.target.value;refresh()};
+    if($('#usePV'))$('#usePV').onchange=e=>{usePV=e.target.checked};
+    root.querySelectorAll('[data-help]').forEach(el=>el.oninput=()=>{
+      helpers[el.dataset.n][el.dataset.help]=el.valueAsNumber;
+      $('#teamTotal').textContent=teamText(d);
+      lastTest=null;$('#result').textContent=result='';
+    });
     if($('#weapon'))$('#weapon').onchange=e=>{selectWeapon(sheet.items?.[+e.target.value]);refresh()};
     if($('#range'))$('#range').onchange=e=>{range=e.target.value;refresh()};
     if($('#support'))$('#support').onchange=e=>{support=e.target.checked;refresh()};
@@ -380,18 +422,46 @@ function openNovoSheet({character,campaign},client) {
       const b=e.target.closest('button');
       if(!b||b.disabled)return;
       const {buy,refund,pick,remove}=b.dataset;
+      if(b.id==='addHelper'){helpers.push({die:1,bond:0,hate:0});refresh();return}
+      if(b.dataset.helpRemove!=null){helpers.splice(+b.dataset.helpRemove,1);refresh();return}
+      if(b.dataset.helpRoll!=null){helpers[b.dataset.helpRoll].die=1+Math.floor(Math.random()*20);refresh();return}
+      if(b.dataset.partial!=null){
+        if(conflict||!partialCosts(lastTest).includes(+b.dataset.partial)||!confirm('Gastar recurso para converter a falha em sucesso parcial?'))return;
+        try{const paid=C.extra(sheet,'partial',+b.dataset.partial,usePV);
+          result+=' · Sucesso Parcial (−'+paid.cost+' '+paid.key.toUpperCase()+')';lastTest=null;changed();
+        }catch(e){alert(e.message)}
+        return;
+      }
       if(b.id==='rollTest'){
-        const r=T.roll(T.plan(sheet,d,config),cd===''?null:Number(cd),d.state.ps!=null&&d.state.ps<=1);
-        result=`${r.total} ${r.result} · Dados [${r.all.join(', ')}] → ${r.chosen} + (${d.a[config.attr]})${r.values.map(n=>' + '+n).join('')}${r.margin==null?'':' · Margem '+r.margin}`;
-        if(config.attack){
-          if(conflict)return;
-          try{
-            result+=C.strike(sheet,config.attack,weapon,r,range,support,moving).text;
+        try{
+          const p=T.plan(sheet,d,config),target=cd===''?null:Number(cd),type=config.attack?'single':testKind;
+          if(target!=null&&!Number.isSafeInteger(target))throw Error('Informe um total inteiro.');
+          if(type==='opposed'&&target==null)throw Error('Informe o total do adversário.');
+          if(type==='group')p.support=T.teamwork(helpers,sheet.reflex===1&&d.state.ps!=null&&d.state.ps<=2).net;
+          const modifies=!!config.attack||!!config.enhance;
+          if(conflict&&modifies)return;
+          const copy=modifies?structuredClone(sheet):sheet;
+          const index=weapon?sheet.items.indexOf(weapon):-1;
+          let paid=null;
+          if(config.enhance){
+            if(!p.enhancement)throw Error('A perícia já está no teto. Selecione Nenhum.');
+            const cost=C.pdCost(sheet,[0,1,3,6][p.enhancement]);
+            if(!confirm('Aprimorar por '+cost+' '+(usePV&&d.hot?'PV':'PD')+'?'))return;
+            paid=C.extra(copy,'enhance',p.enhancement,usePV);
+          }
+          const r=T.roll(p,target,d.state.ps!=null&&d.state.ps<=1);
+          const outcome=type==='opposed'?T.opposed(r.total,target,defending):r.result;
+          result=`${r.total} ${outcome} · Dados [${r.all.join(', ')}] → ${r.chosen} + (${d.a[config.attr]})${r.values.map(n=>' + '+n).join('')}${T.pressureText(r)}${p.support?' · Ajuda/Ódio '+p.support:''}${r.margin==null?'':' · Margem '+r.margin}`;
+          if(paid)result+=' · Aprimoramento −'+paid.cost+' '+paid.key.toUpperCase();
+          if(config.attack){
+            result='Último ataque · '+result+C.strike(copy,config.attack,index>=0?copy.items[index]:null,r,range,support,moving).text;
             support=false;
-          }catch(err){result='';return alert(err.message)}
-          result='Último ataque · '+result;
-          changed();
-        }else $('#result').textContent=result;
+          }
+          lastTest=type==='single'&&!config.attack?r:null;
+          enhance=0;
+          if(modifies){sheet=copy;weapon=index>=0?sheet.items[index]:null;changed();}
+          else render();
+        }catch(err){result='';lastTest=null;alert(err.message)}
       }else if(remove!=null){config.selected.splice(+remove,1);refresh()}
       else if(pick!=null){
         const {name}=T.catalog[pick], idx=config.selected.findIndex(x=>x.name===name);
@@ -507,9 +577,10 @@ function openNovoSheet({character,campaign},client) {
       ${(sheet.bonds||[]).map((bond,i)=>`<div class="skill" data-bond="${i}">
         <label>Personagem<input data-field="name" value="${esc(bond.name)}"></label>
         <div class="pair"><label>Laço<select data-field="type">${options([['Amizade','Amizade'],['Ódio','Ódio']],bond.type)}</select></label>
-        <label>Valor<input data-field="value" type="number" value="${esc(bond.value)}"></label></div>
+        <label>Valor definido pela mesa<input data-field="value" min="0" max="999" step="1" type="number" value="${esc(bond.value)}"></label></div>
         <label>História do vínculo<textarea data-field="notes" rows="2">${esc(bond.notes)}</textarea></label>
-        <button data-drop="${i}">Excluir laço</button></div>`).join('')}
+        <div class="dice"><button data-bond-test="${i}">Rolar ajuda · d20</button><button data-drop="${i}">Excluir laço</button></div>
+        <output id="bondResult${i}" aria-live="polite"></output></div>`).join('')}
       <button id="newBond" class="primary">Adicionar laço</button></section>`;
   }
   function bindBonds(){
@@ -522,8 +593,16 @@ function openNovoSheet({character,campaign},client) {
     root.querySelectorAll('[data-field]').forEach(el=>el.oninput=()=>{
       if(conflict)return;
       const bond=sheet.bonds[el.closest('[data-bond]').dataset.bond];
+      if(el.type==='number'&&el.value!==''&&!el.validity.valid)return;
       bond[el.dataset.field]=el.type==='number'&&el.value!==''?Number(el.value):el.value;
       changed(false);
+    });
+    root.querySelectorAll('[data-bond-test]').forEach(b=>b.onclick=()=>{
+      const i=+b.dataset.bondTest,h=sheet.bonds[i],value=Number(h.value);
+      if(h.value===''||!Number.isSafeInteger(value)||value<0||value>999)return alert('Confirme um valor inteiro do Laço.');
+      const die=1+Math.floor(Math.random()*20);
+      const t=T.teamwork([{die,bond:h.type==='Amizade'?value:0,hate:h.type==='Ódio'?value:0}]);
+      $('#bondResult'+i).textContent='d20 '+die+' · Informe ao líder: ajuda +'+t.help+' · ódio −'+t.hate;
     });
     root.querySelectorAll('[data-drop]').forEach(b=>b.onclick=()=>{
       if(!conflict&&confirm('Excluir este laço da ficha?')){
@@ -534,7 +613,7 @@ function openNovoSheet({character,campaign},client) {
   const C=combatRules(rules);
   const combat=combatPanel({root,get:()=>sheet,esc,options,changed,locked:()=>conflict,rules,C,
     attack:()=>{selectWeapon();tab='Testes';config.attack='melee';result='';render();$('nav').scrollIntoView()}});
-  const powers=powerPanel({root,esc,options,rules,tests:T,get:()=>sheet,changed,locked:()=>conflict});
+  const powers=powerPanel({C,root,esc,options,rules,tests:T,get:()=>sheet,changed,locked:()=>conflict});
   const bag=bagPanel({C,attack:item=>{
     selectWeapon(item);tab='Testes';config.attack=C.weaponMode(item);result='';render();$('nav').scrollIntoView();
   },root,esc,options,rules,get:()=>sheet,changed,locked:()=>conflict});
@@ -568,11 +647,11 @@ function openNovoSheet({character,campaign},client) {
     if(!button || button.disabled)return;
     const {tab:next,key,delta,roll}=button.dataset;
     const d=rules.stats(sheet);
-    if(next){config.attack='';tab=next;result='';lastRoll='';render();return}
+    if(next){config.attack='';tab=next;result='';lastTest=null;lastRoll='';render();return}
     if(roll){
       if(roll==='PER'&&d.state.ps!=null&&d.state.ps<=2){$('output').textContent='Teste secreto. Peça ao mestre para rolar.';return}
-      const die=1+Math.floor(Math.random()*20);
-      lastRoll=`d20 (${die}) + ${roll} (${d.a[roll]}) = ${die+d.a[roll]}`;
+      const r=T.roll({main:20,edge:0,bonus:[],attribute:d.a[roll],pressure:[0,4,6,8][Math.min(3,sheet.pressure||0)]},null,d.state.ps!=null&&d.state.ps<=1);
+      lastRoll=`d20 (${r.chosen}) + ${roll} (${d.a[roll]}) = ${r.total}${T.pressureText(r)}`;
       $('output').textContent=lastRoll;
       return;
     }
@@ -581,6 +660,14 @@ function openNovoSheet({character,campaign},client) {
       return;
     }
     if(conflict) return;
+    if(button.id==='finishCreation'){
+      if(confirm('Encerrar a criação? A redução de atributos e o benefício do primeiro poder gratuito ficam indisponíveis. PA de criação restantes são preservados.')){
+        try{rules.finalize(sheet);changed()}catch(e){alert(e.message)}
+      }return;
+    }
+    if(button.id==='reopenCreation'){
+      if(confirm('Reabrir somente para corrigir a criação, conforme combinado com o mestre?')){sheet.creation.closed=false;changed()}return;
+    }
     if(button.id==='rest'){sheet.overheated=false;changed();return}
     if(button.id==='reflex'){sheet.reflex=1+Math.floor(Math.random()*6);changed();return}
     if(button.id==='recover'){
@@ -592,20 +679,18 @@ function openNovoSheet({character,campaign},client) {
     if(key){
       if(key==='pa') sheet.char.pa+=Number(delta);
       else if(key in d.a){
-        if(rules.mastery(d.a[key]+Number(delta))<V.spent(sheet,key)){
-          alert('Esse marco sustenta uma vantagem. Desfaça a compra antes de reduzir o atributo.');return;
-        }
-        sheet.attrs[key]+=Number(delta);
+        try{rules.changeAttribute(sheet,key,Number(delta),V.spent(sheet,key));}catch(e){alert(e.message);return}
       }
       else if(key in labels)rules.adjust(sheet,key,d.current[key]+Number(delta));
-      else if(['round','scars','pressure'].includes(key))sheet[key]=(sheet[key]??(key==='round'?1:0))+Number(delta);
+      else if(['round','scars','pressure'].includes(key)){
+        const next=(sheet[key]??(key==='round'?1:0))+Number(delta);
+        sheet[key]=key==='pressure'?Math.min(3,Math.max(0,next)):next;
+      }
       changed();
       const target=root.querySelector(`[data-key="${key}"][data-delta="${delta}"]`);
       target?.focus({preventScroll:true});
     }else if(button.id==='advance' && confirm(`Gastar ${d.paLimit} PA e subir para NP ${d.level+1}?`)){
-      sheet.char.pa-=d.paLimit;
-      sheet.char.level++;
-      changed();
+      try{rules.advance(sheet);changed()}catch(e){alert(e.message)}
     }
   });
   render();

@@ -66,7 +66,7 @@ const NovoTests = (() => {
     const attacking=['melee','ranged'].includes(config.attack);
     const penalty=attacking?(s.combat?.attacks||0):0;
     const bonus=[];
-    let regress=0;
+    let regress=0,enhancement=0;
     for(const pick of selected){
       const skill=catalog.find(x=>x.name===pick.name);
       const trained=level(s,pick.name);
@@ -74,7 +74,11 @@ const NovoTests = (() => {
       const key=pick.secondary?skill.secondary:skill.primary;
       const mastery=Math.floor(Math.max(0,d.a[key]||0)/4);
       const physical=skill.family==='Físicas'&&d.state.pv!=null&&d.state.pv<=2;
-      const effective=trained+Math.max(0,Math.min(4,mastery)-(pick.secondary?1:0))+pick.shift-Number(physical)-(pick===selected[config.target||0]?penalty:0);
+      let effective=trained+Math.max(0,Math.min(4,mastery)-(pick.secondary?1:0))+pick.shift-Number(physical)-(pick===selected[config.target||0]?penalty:0);
+      if(pick===selected[0]&&[1,2,3].includes(config.enhance)){
+        enhancement=Math.min(config.enhance,Math.max(0,5-effective));
+        effective+=enhancement;
+      }
       bonus.push(...dice(effective));
       regress+=Math.max(0,-effective);
     }
@@ -93,21 +97,41 @@ const NovoTests = (() => {
       +Number(config.attack==='melee'&&conditions.includes('Sem Gravidade'))
       +(attacking?conditions.filter(x=>['Caído','Imobilizado','Cego'].includes(x)).length:0);
     const edge=Math.max(-2,Math.min(2,config.edge+(attacking?config.weaponEdge||0:0)+Number(!!aim)-setbacks));
-    return {main,edge,loadPenalty,bonus,attribute:d.a[config.attr]??0};
+    const pressure=[0,4,6,8][Math.max(0,Math.min(3,Math.trunc(s.pressure||0)))];
+    return {main,edge,loadPenalty,bonus,pressure,enhancement,attribute:d.a[config.attr]??0};
+
   }
   function roll(plan,cd,alucinado,random=Math.random){
     const die=n=>1+Math.floor(random()*n);
     const all=Array.from({length:1+Math.abs(plan.edge)},()=>die(plan.main));
     const chosen=plan.edge<0?Math.min(...all):Math.max(...all);
     const values=plan.bonus.map(die);
-    const total=chosen+plan.attribute+values.reduce((a,b)=>a+b,0);
+    const pressure=plan.pressure?die(plan.pressure):0;
+    const keptMain=chosen>=pressure?chosen:0,keptValues=values.filter(n=>n>=pressure);
+    const total=keptMain+plan.attribute+keptValues.reduce((a,b)=>a+b,0)+(plan.support||0);
     const margin=cd==null?null:total-cd;
     const critical=chosen===20||margin>=10;
     const disaster=(plan.main===20&&chosen<=(alucinado?3:1))||margin<=-10;
     const result=critical&&disaster?'Decisão do mestre':disaster?'Desastre':critical?'Sucesso Brilhante':
       margin==null?'':margin>=0?'Sucesso':'Falha';
-    return {all,chosen,values,total,result,margin};
+    return {all,chosen,values,total,result,margin,pressure,keptMain,keptValues};
   }
-  return {catalog,level,cost,balance,train,dice,plan,roll};
+  function teamwork(helpers,paranoid=false){
+    if(!Array.isArray(helpers)||helpers.length>20)throw Error('Máximo de 20 ajudantes por teste.');
+    let help=0,hate=0;
+    for(const h of helpers){
+      if(!Number.isInteger(h.die)||h.die<1||h.die>20||!Number.isSafeInteger(h.bond)||h.bond<0||h.bond>999||!Number.isSafeInteger(h.hate)||h.hate<0||h.hate>999)
+        throw Error('Informe d20 de 1 a 20 e valores inteiros de Laço.');
+      if(!paranoid&&h.die>=11)help+=1+h.bond;
+      hate+=h.hate;
+    }
+    return {help,hate,net:help-hate};
+  }
+  function opposed(total,other,defending){
+    if(!Number.isSafeInteger(total)||!Number.isSafeInteger(other))throw Error('Informe totais inteiros.');
+    return total>other||total===other&&defending?'Venceu':'Adversário venceu';
+  }
+  const pressureText=r=>r.pressure?' · Pressão '+r.pressure+' · dados válidos ['+[r.keptMain,...r.keptValues].filter(Boolean).join(', ')+']':'';
+  return {teamwork,opposed,pressureText,catalog,level,cost,balance,train,dice,plan,roll};
 })();
 if(typeof module!=='undefined')module.exports=NovoTests;

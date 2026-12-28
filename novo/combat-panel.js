@@ -5,13 +5,20 @@ function combatPanel({root,get,esc,options,changed,locked,rules,C,attack}){
     const s=get(),c=C.info(s);
     const btn=(op,title,disabled=false)=>`<button data-act="${op}" ${disabled?'disabled':''}>${title}</button>`;
     return `<section><details id="combat" ${open?'open':''}>
-      <summary>Combate · ${c.left}/${d.actions} ações · ${c.conditions.length} condições</summary>
+      <summary>Combate · ${c.left}/${d.actions+(d.actions?(c.extraActions||0):0)} ações · ${c.conditions.length} condições</summary>
       <div class="stats"><span><b>${c.attacks}</b>Ataques</span><span><b>${c.reactions}</b>Reações</span><span><b>${d.movement} m</b>Movimento</span></div>
       <div class="dice">${btn('action','Gastar ação',!c.left)}${btn('restore','Devolver ação',!c.spent)}
       ${btn('react',`Reagir · ${c.cost} PD`,!c.canReact)}${btn('aim',c.aim?'Mira preparada':'Mirar · 1 ação',c.aim||!c.left)}
       ${btn(c.guard?'open':'guard',c.guard?'Abrir guarda':'Erguer guarda · 1 ação',!c.guard&&!c.left)}
       ${btn('attack',`Atacar · ${c.attacks} Regresso(s)`,!c.left)}</div>
       ${c.guard?`<p class="effect">Guarda frontal · bloqueio do equipamento ${d.bag.block}. Primeiro bloqueio frontal sem reação nem PD.</p>`:''}
+      ${c.chiHeld&&s.chi?'<p class="effect">Chi sustentado · Revés ao Esquivar/Aparar, metade do Bloqueio.</p>':''}
+      ${s.chi?`<p>Chi · ${s.chi} cargas. ${c.chiFocused?'Sustentado neste turno.':'Sem sustentação neste turno; gaste ação em Poderes.'}</p>`:''}
+      <h3>Habilidades de PD</h3>
+      ${d.hot?'<label><input type="checkbox" id="combatUsePV"> Gastar PV no lugar de PD (superaquecimento)</label>':''}
+      <div class="dice">${btn('again','Mais uma Vez · '+C.pdCost(s,2)+' PD',(c.extraActions||0)>=2)}
+      ${btn('move','Movimentar no Limite · '+C.pdCost(s,(c.moveBoost||0)+1)+' PD',(c.moveBoost||0)>=4)}
+      ${btn('deny','Negar Consequência · '+C.pdCost(s,5)+' PD')}</div>
       ${c.aim?'<p>Trunfo no próximo ataque à distância deste turno.</p>':''}
       ${d.state.pd===1||d.state.pd===0?'<p>Revés nas reações.</p>':''}
       <div class="dice">${btn('turn','Novo turno')}${btn('round','Nova rodada')}</div>
@@ -55,10 +62,17 @@ function combatPanel({root,get,esc,options,changed,locked,rules,C,attack}){
       }
       if(op==='round'&&!confirm('Renovar reações e avançar as durações desta ficha em uma rodada?'))return;
       if(op==='turn'&&!confirm('Renovar ações e ataques e encerrar mira e guarda?'))return;
-      const cost=C.info(s).cost;
-      if(op==='react'&&cost&&!confirm(`Gastar ${cost} PD na reação?`))return;
+      if(['again','move','deny'].includes(op)){
+        const price=op==='again'?2:op==='move'?(C.info(s).moveBoost||0)+1:5,preferPV=!!$('#combatUsePV')?.checked;
+        if(!confirm('Gastar '+C.pdCost(s,price)+' '+(preferPV?'PV':'PD')+'?'))return;
+        try{const paid=C.extra(s,op,1,preferPV);finish(b.textContent+' · −'+paid.cost+' '+paid.key.toUpperCase());}catch(e){alert(e.message)}
+        return;
+      }
+      const cost=C.info(s).cost,preferPV=!!$('#combatUsePV')?.checked;
+      if(op==='react'&&cost&&!confirm(`Gastar ${cost} ${preferPV?'PV':'PD'} na reação?`))return;
       try{
-        C.act(s,op);
+        const priorChi=s.chi||0;C.act(s,op,preferPV);
+        if(op==='turn'&&priorChi&&!s.chi){finish('Novo turno · Chi dissipado por falta de sustentação.');return}
         const tick=op==='turn'?C.read(s).conditions.filter(x=>['Sangrando','Em Chamas','Envenenado','Possuído'].includes(x.name)):[];
         finish(tick.length?'Resolva no início do turno: '+tick.map(x=>x.name).join(', '):b.textContent+' · registrado');
       }catch(err){alert(err.message)}

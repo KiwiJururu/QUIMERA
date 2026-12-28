@@ -197,6 +197,38 @@ with sync_playwright() as pw:
     sent=writes()[-1]
     assert sent[1]['kind']=='npc' and sent[1]['level']==4 and sent[1]['sheet']['char']['level']==4
     assert sent[1]['campaign_id']=='b' and sent[1]['sheet']['quimeraSystem']=='novo'
+    visit('/ficha?id=new')
+    page.locator('[data-key=pressure][data-delta="1"]').click()
+    page.get_by_text('Testes',exact=True).click()
+    page.locator('#testKind').select_option('group')
+    page.locator('#addHelper').click()
+    page.locator('[data-help=die]').fill('15')
+    page.locator('[data-help=bond]').fill('2')
+    page.locator('[data-help=hate]').fill('1')
+    page.locator('#rollTest').click()
+    assert 'Ajuda/Ódio 2' in page.locator('#result').inner_text()
+    assert 'Pressão' in page.locator('#result').inner_text()
+    page.locator('#testKind').select_option('opposed')
+    page.locator('#cd').fill('999')
+    page.locator('#rollTest').click()
+    assert 'Adversário venceu' in page.locator('#result').inner_text()
+    page.get_by_text('Resumo',exact=True).click()
+    page.locator('#combat summary').click()
+    page.locator('[data-act=again]').click()
+    page.get_by_text('Poderes',exact=True).click()
+    page.locator('[data-op=charge]').click()
+    page.wait_for_timeout(900)
+    saved=writes()[-1][1]['sheet']
+    assert saved['chi']==1 and saved['combat']['spent']==1 and saved['combat']['extraActions']==1
+    page.get_by_text('Atributos',exact=True).click()
+    page.locator('[data-key=DES][data-delta="1"]').click()
+    page.locator('[data-key=DES][data-delta="1"]').click()
+    page.locator('#finishCreation').click()
+    assert page.locator('[data-key=DES][data-delta="-1"]').is_disabled()
+    page.wait_for_timeout(900)
+    assert writes()[-1][1]['sheet']['creation']['closed']
+    visit('/ficha?id=old&system=novo')
+    assert writes()==[]
     assert not errors,errors
     print('Browser OK')
     browser.close()

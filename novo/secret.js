@@ -65,7 +65,7 @@ const NovoSecret=(()=>{
       const p=preview();if(!p)return;
       const cd=q('secretCD').value===''?null:q('secretCD').valueAsNumber;
       if(cd!==null&&!Number.isSafeInteger(cd))return toast('CD inválida.');
-      const r=T.roll(p,cd,d.state.ps!=null&&d.state.ps<=1),msg=message(r,q('stat').value,p.attribute);
+      const r=T.roll(p,cd,d.state.ps!=null&&d.state.ps<=1),msg=message(r,q('stat').value,p.attribute)+T.pressureText(r);
       q('secretResult').textContent=msg;
       history=append(history,row.name+' · '+msg);persist();drawLog();
     };
