@@ -2,6 +2,46 @@
 function powerRules(rules,tests,C){
   const bases={Menor:2,Padrão:3,Forte:5,Extremo:7,Devastador:10,Cataclísmico:12};
   const scales={Pessoal:1,Grupo:1.5,Amplo:2,Massivo:3,Colossal:4};
+  // Os IDs persistidos são independentes dos nomes exibidos. O campo antigo
+  // tactical continua representando a quantidade total de extras complexos.
+  const extras={
+    damage:{kind:'simple',name:'+2 de dano fixo'},
+    range:{kind:'simple',name:'+3 m de alcance'},
+    push:{kind:'simple',name:'Empurrar 1,5 m'},
+    light:{kind:'simple',name:'Iluminar a área'},
+    reaction:{kind:'tactical',name:'Uso como reação'},
+    condition:{kind:'tactical',name:'Aplicar condição no acerto'},
+    penetration:{kind:'tactical',name:'Ignorar 2 pontos de RD/RDM'}
+  };
+  function extraDetails(p){
+    const selected=p.extras??{};
+    if(typeof selected!=='object'||Array.isArray(selected)||Object.keys(selected).some(k=>!Object.hasOwn(extras,k)))
+      throw Error('Confira as opções de extras.');
+    const totals={simple:count(p.simple),tactical:count(p.tactical)};
+    const listed={simple:0,tactical:0};
+    const entries=[];
+    for(const [key,option] of Object.entries(extras)){
+      const qty=count(selected[key]??0);
+      listed[option.kind]+=qty;
+      if(qty)entries.push({key,...option,qty});
+    }
+    const remaining={simple:totals.simple-listed.simple,tactical:totals.tactical-listed.tactical};
+    if(remaining.simple<0||remaining.tactical<0)throw Error('A soma dos extras detalhados não pode exceder o total.');
+    if(remaining.simple)entries.push({key:'other-simple',kind:'simple',name:'Outro efeito simples / não detalhado',qty:remaining.simple});
+    if(remaining.tactical)entries.push({key:'other-complex',kind:'tactical',name:'Outro efeito complexo / não detalhado',qty:remaining.tactical});
+    return {entries,remaining,totals,cost:totals.simple+2*totals.tactical};
+  }
+  function setExtras(p,selected,otherSimple,otherComplex){
+    const next={};
+    const totals={simple:count(otherSimple),tactical:count(otherComplex)};
+    for(const key of Object.keys(selected)){
+      if(!Object.hasOwn(extras,key))throw Error('Extra desconhecido.');
+      const n=count(selected[key]);
+      if(n){next[key]=n;totals[extras[key].kind]+=n;}
+    }
+    count(totals.simple);count(totals.tactical);
+    Object.assign(p,{extras:next,...totals});
+  }
   const discounts={'Ativável':1,'Condição':2,'Recarga':2,'Custo pesado':2,'Restrição rígida':3};
   const band=s=>[4,7,12,17].filter(t=>s.char.level>=t).length;
   const list=s=>s.powers||[];
@@ -17,7 +57,7 @@ function powerRules(rules,tests,C){
     if(index!==-1&&!old)throw Error('Poder não encontrado.');
     const base=bases[p.tier],scale=scales[p.scale];
     if(!Number.isFinite(base)||!Number.isFinite(scale))throw Error('Escolha patamar e escala.');
-    const extra=count(p.simple)+2*count(p.tactical);
+    const extra=extraDetails(p).cost;
     const discount=Object.entries(discounts).reduce((sum,[k,v])=>sum+(p.mods.includes(k)?v:0),0);
     const subtotal=Math.max(base/2,base+extra-discount);
     const raw=subtotal*scale;
@@ -172,6 +212,6 @@ function powerRules(rules,tests,C){
       c&&`alcance +${3*c} m corpo a corpo ou +${9*c} m à distância`].filter(Boolean).join(' · ');
     return {cost,text};
   }
-  return {use,sustain,clear,fire,breakFocus,bases,scales,discounts,list,limit,spiritual,potential,quote,learn,reverse,spend,chi,charge,spiral};
+  return {use,sustain,clear,fire,breakFocus,bases,scales,discounts,extras,extraDetails,setExtras,list,limit,spiritual,potential,quote,learn,reverse,spend,chi,charge,spiral};
 }
 if(typeof module!=='undefined')module.exports=powerRules;

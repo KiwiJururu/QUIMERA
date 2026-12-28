@@ -636,3 +636,55 @@ console.log('OK — cliente clássico em cache não pode mesclar campos clássic
   assert.notEqual(reminders.storageKey('a','b','c'),reminders.storageKey('x','b','c'));
   console.log('OK — efeitos completos em consulta somente leitura; lembretes limitados ao mestre e isolados por conta, campanha e personagem.');
 }
+
+{
+  // Etapa 18 — a resolução física usa exatamente as mesmas regras da digital.
+  const plan={main:20,edge:-1,bonus:[6,8],pressure:4,attribute:2,support:1};
+  const faces=[8,12,3,7,4],mock=faces.map((n,i)=>(n-0.5)/T.diceSpec(plan)[i].faces);
+  const manual=T.resolve(plan,15,false,faces);
+  assert.deepEqual(manual,T.roll(plan,15,false,()=>mock.shift()));
+  assert.equal(manual.total,18);
+  assert.equal(manual.chosen,8);
+  assert.deepEqual(manual.keptValues,[7]);
+  assert.match(T.formula(plan,'DES'),/2d20 \(menor\)/);
+  assert.match(T.formula(plan,'DES'),/Pressão d4/);
+  assert.throws(()=>T.resolve(plan,15,false,[8,12,3,9,4]));
+  assert.throws(()=>T.resolve(plan,15,false,[8,12,3,7]));
+  assert.throws(()=>T.resolve(plan,15,false,[8,12,NaN,7,4]));
+  const C18=require('../dist/novo/combat.js')(rules),s=create();
+  const gun=equipment('Arma de fogo',{loaded:2,caliber:2});
+  I.put(s,gun);I.equip(s,0);
+  const before=rules.stats(s).current.pv;
+  const attack=C18.strike(s,'ranged',s.items[0],null,'normal');
+  assert.equal(attack.amount,null);
+  assert.match(attack.text,/mesa/);
+  assert.equal(s.items[0].loaded,1);
+  assert.equal(C18.info(s).left,2);
+  assert.equal(rules.stats(s).current.pv,before);
+
+  // Contadores e crédito legados mantidos. O detalhamento não duplica o custo.
+  const older={...ability,simple:2,tactical:1,free:false};
+  const user=create();user.creation.extra=30;
+  P.learn(user,older);
+  const snapshot=structuredClone(user);
+  assert.equal(P.extraDetails(user.powers[0]).cost,4);
+  assert.deepEqual(P.extraDetails(user.powers[0]).remaining,{simple:2,tactical:1});
+  assert.deepEqual(user,snapshot);
+  const detailed=structuredClone(user.powers[0]);
+  P.setExtras(detailed,{damage:1,push:1,condition:1},0,0);
+  assert.equal(detailed.simple,2);assert.equal(detailed.tactical,1);
+  assert.equal(P.quote(user,detailed,0).due,0);
+  P.learn(user,detailed,0);
+  assert.equal(user.creation.extra,snapshot.creation.extra);
+  assert.equal(user.powers[0].total,snapshot.powers[0].total);
+  const edit=structuredClone(user.powers[0]);
+  P.setExtras(edit,{damage:2,push:1,condition:1,reaction:1},0,0);
+  assert.equal(P.quote(user,edit,0).due,3);
+  assert.equal(P.extraDetails(edit).cost,7);
+  const stable=structuredClone(edit);
+  assert.throws(()=>P.setExtras(edit,{damage:-1},0,0));
+  assert.throws(()=>P.setExtras(edit,{bad:1},0,0));
+  assert.deepEqual(edit,stable);
+  assert.throws(()=>P.quote(user,{...edit,simple:0},0));
+  console.log('OK — resultados físicos e digitais equivalentes, ataque sem rolagem, extras selecionáveis e crédito legado preservado.');
+}

@@ -1,4 +1,4 @@
-function openNovoSheet({character,campaign},client) {
+function openNovoSheet({character,campaign,session},client) {
   const rules = QuimeraSystems;
   const host = document.createElement('div');
   const root = host.attachShadow({mode:'open'});
@@ -10,6 +10,11 @@ function openNovoSheet({character,campaign},client) {
   let sheet = structuredClone(record.sheet);
   let tab='Resumo', dirty=false, busy=false, conflict=false, timeout, revision=0, pending, checking=false, live=false;
   let lastRoll = '';
+  // Preferência local, nunca gravada na ficha. Dados físicos por padrão.
+  const diceKey=session?.user?.id?'quimera:dice:v1:'+session.user.id:null;
+  let digital=false;
+  try{digital=!!diceKey&&localStorage.getItem(diceKey)==='digital'}catch{}
+
   const labels={pv:'Vida',ps:'Sanidade',pd:'Desgaste'};
   let openStatus=false;
   let openEffects=new Set();
@@ -29,9 +34,15 @@ function openNovoSheet({character,campaign},client) {
       <div id="recovery" hidden><button id="draft" type="button">Baixar rascunho</button><button id="reload" type="button">Reabrir ficha salva</button></div>
       <nav aria-label="Ficha">${['Resumo','Testes','Atributos','Vantagens','Poderes','Inventário','Laços','Notas'].map(label=>
         `<button data-tab="${label}">${label}</button>`).join('')}</nav>
+      <div class="dice-mode"><label><input type="checkbox" id="digitalRolls" ${digital?'checked':''}> Usar rolagens digitais (opcional)</label><small id="diceModeHint"></small></div>
       <main></main>
       <footer>Novo Quimera</footer>
     </div>`;
+  $('#digitalRolls').onchange=e=>{
+    digital=e.target.checked;
+    try{if(diceKey)localStorage.setItem(diceKey,digital?'digital':'physical')}catch{}
+    lastRoll='';result='';lastTest=null;render();
+  };
   const status=(msg,failed=false)=>{
     $('#sync').textContent=msg;
     $('#sync').classList.toggle('error',failed);
@@ -217,14 +228,15 @@ function openNovoSheet({character,campaign},client) {
         ${turns<=0?`<p>${spirit?'Dissipação permanente':'Morte'} ao zerar PV.</p>`:
         `<div class="row">Estágio de ${turns}${counter('round',round,1,turns,'estágio')}</div>
         <p>1d20 + ${spirit?'Compostura':'Fortitude'} contra CD ${10+round}.</p>
-        <button data-emergency="pv">Rolar estabilização</button> <button id="recover">Sobreviver · 1 PV e +1 ${spirit?'Fissura':'Ferimento'}</button>`}`:''}
+        ${digital?'<button data-emergency="pv">Rolar estabilização</button>':''} <button id="recover">Sobreviver · 1 PV e +1 ${spirit?'Fissura':'Ferimento'}</button>`}`:''}
       ${d.state.ps!=null&&d.state.ps<=2?`<h3>Reflexo mental</h3>
         ${reflex?`<strong>${reflex[0]}</strong><p>${reflex[d.state.ps<=1?2:1]}</p>`:
-        '<button id="reflex">Sortear reflexo · 1d6</button>'}`:''}
+        `<label>Resultado físico do reflexo<select id="physicalReflex"><option value="">Escolha o resultado do d6</option>${reflexes.map((x,i)=>`<option value="${i+1}">${i+1} · ${x[0]}</option>`).join('')}</select></label>
+        <button id="registerReflex">Registrar reflexo</button>${digital?'<button id="reflex">Sortear reflexo · 1d6</button>':''}`}`:''}
       ${d.current.ps===0?`<h3>Insanidade</h3><p>Primeira ação para rolar 1d6. O mestre escolhe o próximo a agir.</p>
         <p>No fim do turno, 1d20 + Compostura contra CD ${12+2*pressure}. Quatro falhas geram Trauma Permanente e exigem ajuda.</p>
-        <div class="dice"><button data-emergency="insanity">Insanidade · 1d6</button>
-        <button data-emergency="ps">Testar Compostura</button></div>`:''}
+        <details><summary>Consultar resultados do d6 de Insanidade</summary>${insanity.map((text,i)=>`<p>${i+1} · ${esc(text)}</p>`).join('')}</details>
+        ${digital?'<div class="dice"><button data-emergency="insanity">Insanidade · 1d6</button><button data-emergency="ps">Testar Compostura</button></div>':''}`:''}
       <output id="emergency" aria-live="polite"></output>
       <div class="row">Pressão ${counter('pressure',pressure,0,3,'pressão')}</div>
       <div class="row">${spirit?'Fissuras':'Ferimentos'} ${counter('scars',scars,0,4,'marcas')}</div>
@@ -368,7 +380,7 @@ function openNovoSheet({character,campaign},client) {
       <details><summary>Distribuição de criação</summary><p>Você começa com dois pontos e recebe um por nível adicional. Reduzir um atributo libera um ponto. O total de pontos negativos da distribuição base (antes de bônus raciais) não pode passar de 5, mesmo distribuído em vários atributos. Valores negativos ativam condições.</p></details>
       </section>
       <section><h2>Teste puro</h2><p>Role 1d20 + atributo. Nenhum recurso será gasto.</p>
-        <div class="dice">${Object.keys(d.a).map(k=>`<button data-roll="${k}">${k}</button>`).join('')}</div>
+        ${digital?`<div class="dice">${Object.keys(d.a).map(k=>`<button data-roll="${k}">${k}</button>`).join('')}</div>`:`<p>${Object.entries(d.a).map(([k,n])=>k+' '+(n>=0?'+':'')+n).join(' · ')}</p>${sheet.pressure?`<p>Dado de Pressão d${[0,4,6,8][Math.min(3,sheet.pressure)]} · descarte resultados menores.</p>`:''}`}
         <output>${esc(lastRoll)}</output></section>
       <section id="learning"><h2>Aprendizado (PA)</h2>
         <div class="row"><div class="grow"><strong>PA de criação</strong><small class="block-label">Saldo restante · ${sheet.creation.closed?'criação encerrada':'criação aberta'}</small></div><b class="pa-value">${sheet.creation.extra}</b></div>
@@ -393,7 +405,7 @@ function openNovoSheet({character,campaign},client) {
       ${paranoia?'<p class="effect">Paranoia · sem bônus de ajuda.</p>':''}
       ${helpers.map((h,i)=>`<div class="skill"><div class="row"><strong>Ajudante ${i+1}</strong><button data-help-remove="${i}">Retirar</button></div>
         <div class="pair"><label>d20<input type="number" min="1" max="20" data-help="die" data-n="${i}" value="${h.die}"></label>
-        <button data-help-roll="${i}">Rolar d20</button>
+        ${digital?`<button data-help-roll="${i}">Rolar d20</button>`:''}
         <label>Amizade<input type="number" min="0" max="999" data-help="bond" data-n="${i}" value="${h.bond}"></label>
         <label>Ódio<input type="number" min="0" max="999" data-help="hate" data-n="${i}" value="${h.hate}"></label></div></div>`).join('')}
       <button id="addHelper" ${helpers.length>=20?'disabled':''}>Adicionar ajudante</button>
@@ -431,7 +443,7 @@ function openNovoSheet({character,campaign},client) {
     const secret=d.state.ps!=null&&d.state.ps<=2&&(config.attr==='PER'||config.selected.some(x=>['Investigação','Observação'].includes(x.name)));
     return `<section><h2>Montar teste</h2>
       <label>Modalidade<select id="attackMode">${options([['','Teste livre'],['melee','Ataque corpo a corpo'],['ranged','Ataque à distância']],config.attack||'')}</select></label>
-      ${config.attack?`<p>${turn.left} ações disponíveis · ${turn.attacks} Regresso(s) pelo ataque consecutivo. A rolagem usa 1 ação.</p>
+      ${config.attack?`<p>${turn.left} ações disponíveis · ${turn.attacks} Regresso(s) pelo ataque consecutivo. Registrar o ataque usa 1 ação.</p>
         <label>Arma equipada<select id="weapon">${options([[-1,'Sem arma vinculada'],...choices.map(([i,w])=>[i,esc(w.name)+(w.kind==='Arma de fogo'?' · '+w.loaded+'/'+w.mag:'')])],weapon?sheet.items.indexOf(weapon):-1)}</select></label>
         ${weapon?.kind==='Arma de fogo'?`<label>Distância<select id="range">${options([['near','Adjacente · dano dobrado'],['normal','Até '+rules.gunInfo(weapon).range+' m'],['long','Até '+2*rules.gunInfo(weapon).range+' m · Revés']],range)}</select></label>
         ${rules.gunInfo(weapon,d.a,sheet.char.size).heavy?`<label><input id="support" type="checkbox" ${support?'checked':''}> Com apoio ou já firmei a arma</label>`:''}
@@ -459,12 +471,17 @@ function openNovoSheet({character,campaign},client) {
         <p>O aprimoramento não gera dado extra.</p>`:''}
       ${d.hot?`<label><input type="checkbox" id="usePV" ${usePV?'checked':''}> Usar PV para o gasto extra de PD (superaquecimento)</label>`:''}
       ${p.pressure?`<p class="effect">Dado de Pressão d${p.pressure} · descarta dados menores.</p>`:''}
-      <p>${[`${1+Math.abs(p.edge)}d${p.main}`,config.attr+' ('+p.attribute+')',...p.bonus.map(n=>'d'+n)].join(' + ')}</p>
-      ${secret?'<p class="effect">Teste secreto. Peça ao mestre para rolar em particular.</p>':
-      `<button id="rollTest" class="primary" ${config.attack&&(!turn.left||conflict||problem)?'disabled':''}>${config.attack?'Atacar · 1 ação':'Rolar teste'}</button>`}
+      <p id="testFormula">${esc(T.formula(p,config.attr))}</p>
+      ${secret?'<p class="effect">Teste secreto. Peça ao mestre para rolar em particular.</p>':`${digital?`<button id="rollTest" class="primary" ${config.attack&&(!turn.left||conflict||problem)?'disabled':''}>${config.attack?'Atacar com dados digitais · 1 ação':'Rolar teste digital'}</button>`:''}
+      <details class="physical-dice"><summary>Calcular os dados físicos (opcional)</summary>
+        <p>Role na mesa e informe o resultado de cada dado abaixo. Nenhuma rolagem digital será feita.</p>
+        <div class="pair">${T.physicalFields(p)}</div>
+        <button id="physicalTest" class="primary" ${config.attack&&(!turn.left||conflict||problem)?'disabled':''}>${config.attack?'Calcular e registrar ataque':'Calcular resultado'}</button>
+      </details>`}
+      ${config.attack||config.enhance?`<button id="registerTableTest" ${conflict||config.attack&&(!turn.left||problem)?'disabled':''}>${config.attack?'Registrar ataque da mesa · 1 ação':'Registrar aprimoramento da mesa'}</button><p>Registra somente os gastos, sem calcular acerto, dano ou resultado.</p>`:''}
       <output id="result" aria-live="polite">${secret?'':esc(result)}</output>
       ${!secret&&!config.attack&&testKind==='single'&&partialCosts(lastTest).length?`<div class="dice">${partialCosts(lastTest).map(n=>`<button data-partial="${n}">Forçar parcial · ${C.pdCost(sheet,Math.max(1,n-(sheet.char.origin==='Humano'?1:0)))} PD</button>`).join('')}</div>`:''}
-      <p>Escolha até duas perícias treinadas abaixo. A rolagem fica neste dispositivo.</p>
+      <p>Escolha até duas perícias treinadas abaixo. Resultados de testes não são salvos na ficha.</p>
     </section>
     <section><h2>Perícias</h2>
       <label>Pagamento<select id="pool">${options([['live','Jogo · '+sheet.char.pa+' PA'],['creation','Criação · '+sheet.creation.extra+' PA']],pool)}</select></label>
@@ -530,12 +547,18 @@ function openNovoSheet({character,campaign},client) {
         }catch(e){alert(e.message)}
         return;
       }
-      if(b.id==='rollTest'){
+      if(['rollTest','physicalTest','registerTableTest'].includes(b.id)){
+        if(b.id==='rollTest'&&!digital)return;
+        const registerOnly=b.id==='registerTableTest';
         try{
-          const p=T.plan(sheet,d,config),target=cd===''?null:Number(cd),type=config.attack?'single':testKind;
+          const p=T.plan(sheet,d,config),target=registerOnly||cd===''?null:Number(cd),type=config.attack?'single':testKind;
           if(target!=null&&!Number.isSafeInteger(target))throw Error('Informe um total inteiro.');
-          if(type==='opposed'&&target==null)throw Error('Informe o total do adversário.');
-          if(type==='group')p.support=T.teamwork(helpers,sheet.reflex===1&&d.state.ps!=null&&d.state.ps<=2).net;
+          if(!registerOnly&&type==='opposed'&&target==null)throw Error('Informe o total do adversário.');
+          if(!registerOnly&&type==='group')p.support=T.teamwork(helpers,sheet.reflex===1&&d.state.ps!=null&&d.state.ps<=2).net;
+          const r=registerOnly?null:b.id==='physicalTest'?
+            T.resolve(p,target,d.state.ps!=null&&d.state.ps<=1,[...root.querySelectorAll('[data-physical-die]')].map(el=>el.valueAsNumber)):
+            null;
+          if(registerOnly&&!confirm(config.attack?'Registrar o ataque já resolvido na mesa, consumindo 1 ação e os recursos aplicáveis?':'Registrar o aprimoramento usado na mesa?'))return;
           const modifies=!!config.attack||!!config.enhance;
           if(conflict&&modifies)return;
           const copy=modifies?structuredClone(sheet):sheet;
@@ -547,15 +570,18 @@ function openNovoSheet({character,campaign},client) {
             if(!confirm('Aprimorar por '+cost+' '+(usePV&&d.hot?'PV':'PD')+'?'))return;
             paid=C.extra(copy,'enhance',p.enhancement,usePV);
           }
-          const r=T.roll(p,target,d.state.ps!=null&&d.state.ps<=1);
+          const resolved=registerOnly?null:r||T.roll(p,target,d.state.ps!=null&&d.state.ps<=1);
+          if(registerOnly){result='Teste físico registrado sem cálculo.';}else{
+          const r=resolved;
           const outcome=type==='opposed'?T.opposed(r.total,target,defending):r.result;
           result=`${r.total} ${outcome} · Dados [${r.all.join(', ')}] → ${r.chosen} + (${d.a[config.attr]})${r.values.map(n=>' + '+n).join('')}${T.pressureText(r)}${p.support?' · Ajuda/Ódio '+p.support:''}${r.margin==null?'':' · Margem '+r.margin}`;
+          }
           if(paid)result+=' · Aprimoramento −'+paid.cost+' '+paid.key.toUpperCase();
           if(config.attack){
-            result='Último ataque · '+result+C.strike(copy,config.attack,index>=0?copy.items[index]:null,r,range,support,moving).text;
+            result='Último ataque · '+result+C.strike(copy,config.attack,index>=0?copy.items[index]:null,resolved,range,support,moving).text;
             support=false;
           }
-          lastTest=type==='single'&&!config.attack?r:null;
+          lastTest=type==='single'&&!config.attack?resolved:null;
           enhance=0;
           if(modifies){sheet=copy;weapon=index>=0?sheet.items[index]:null;changed();}
           else render();
@@ -614,6 +640,7 @@ function openNovoSheet({character,campaign},client) {
   }
   function drawPerks(){
     rememberPerks();
+    $('#diceModeHint').textContent=digital?'Rolagens digitais disponíveis; a mesa ainda pode usar dados físicos.':'Dados físicos · consulte fórmulas e registre apenas o que quiser.';
     const d=rules.stats(sheet),keys=[...Object.keys(d.a),'SORTE'];
     let count=0;
     const searching=!!filter.trim()||onlyMine;
@@ -700,7 +727,7 @@ function openNovoSheet({character,campaign},client) {
         <div class="pair"><label>Laço<select data-field="type">${options([['Amizade','Amizade'],['Ódio','Ódio']],bond.type)}</select></label>
         <label>Valor definido pela mesa<input data-field="value" min="0" max="999" step="1" type="number" value="${esc(bond.value)}"></label></div>
         <label>História do vínculo<textarea data-field="notes" rows="2">${esc(bond.notes)}</textarea></label>
-        <div class="dice"><button data-bond-test="${i}">Rolar ajuda · d20</button><button data-drop="${i}">Excluir laço</button></div>
+        <div class="dice">${digital?`<button data-bond-test="${i}">Rolar ajuda · d20</button>`:''}<button data-drop="${i}">Excluir laço</button></div>
         <output id="bondResult${i}" aria-live="polite"></output></div>`).join('')}
       <button id="newBond" class="primary">Adicionar laço</button></section>`;
   }
@@ -734,7 +761,7 @@ function openNovoSheet({character,campaign},client) {
   const C=combatRules(rules);
   const combat=combatPanel({root,get:()=>sheet,esc,options,changed,locked:()=>conflict,rules,C,
     attack:()=>{selectWeapon();tab='Testes';config.attack='melee';result='';render();$('nav').scrollIntoView()}});
-  const powers=powerPanel({C,root,esc,options,rules,tests:T,get:()=>sheet,changed,locked:()=>conflict});
+  const powers=powerPanel({C,root,esc,options,rules,tests:T,get:()=>sheet,changed,locked:()=>conflict,digital:()=>digital});
   const bag=bagPanel({C,attack:item=>{
     selectWeapon(item);tab='Testes';config.attack=C.weaponMode(item);result='';render();$('nav').scrollIntoView();
   },root,esc,options,rules,get:()=>sheet,changed,locked:()=>conflict});
@@ -784,6 +811,7 @@ function openNovoSheet({character,campaign},client) {
     const d=rules.stats(sheet);
     if(next){config.attack='';tab=next;result='';lastTest=null;lastRoll='';render();if(button.id==='goLearning')$('#learning')?.scrollIntoView({block:'start'});return}
     if(roll){
+      if(!digital)return;
       if(roll==='PER'&&d.state.ps!=null&&d.state.ps<=2){$('output').textContent='Teste secreto. Peça ao mestre para rolar.';return}
       const r=T.roll({main:20,edge:0,bonus:[],attribute:d.a[roll],pressure:[0,4,6,8][Math.min(3,sheet.pressure||0)]},null,d.state.ps!=null&&d.state.ps<=1);
       lastRoll=`d20 (${r.chosen}) + ${roll} (${d.a[roll]}) = ${r.total}${T.pressureText(r)}`;
@@ -791,6 +819,7 @@ function openNovoSheet({character,campaign},client) {
       return;
     }
     if(button.dataset.emergency){
+      if(!digital)return;
       $('#emergency').textContent=emergencyRoll(d,button.dataset.emergency);
       return;
     }
@@ -804,7 +833,12 @@ function openNovoSheet({character,campaign},client) {
       if(confirm('Reabrir somente para corrigir a criação, conforme combinado com o mestre?')){sheet.creation.closed=false;changed()}return;
     }
     if(button.id==='rest'){sheet.overheated=false;changed();return}
-    if(button.id==='reflex'){sheet.reflex=1+Math.floor(Math.random()*6);changed();return}
+    if(button.id==='reflex'&&digital){sheet.reflex=1+Math.floor(Math.random()*6);changed();return}
+    if(button.id==='registerReflex'){
+      const n=Number($('#physicalReflex').value);
+      if(!Number.isInteger(n)||n<1||n>6)return alert('Informe o resultado físico do d6.');
+      sheet.reflex=n;changed();return;
+    }
     if(button.id==='recover'){
       if(!confirm('Confirmar sobrevivência e registrar a consequência permanente desta queda?'))return;
       sheet.scars=(sheet.scars||0)+1;

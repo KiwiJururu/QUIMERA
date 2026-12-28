@@ -1,4 +1,4 @@
-function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
+function powerPanel({C,root,esc,options,rules,tests,get,changed,locked,digital=()=>false}){
   const P=powerRules(rules,tests,C),$=selector=>root.querySelector(selector);
   let notice='';
   const pools=s=>[['live','Jogo · '+s.char.pa+' PA'],['creation','Criação · '+s.creation.extra+' PA']];
@@ -7,6 +7,7 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
   const area=(name,label,value)=>`<label>${label}<textarea rows="2" name="${name}">${esc(value)}</textarea></label>`;
   function editor(s){
     const {index,p}=s.powerDraft,first=!P.list(s).length;
+    const extraInfo=P.extraDetails(p);
     return `<section id="workshop"><h2>${index<0?'Nova habilidade':'Evoluir habilidade'}</h2>
       <p>O rascunho é salvo sem gastar PA.</p>
       <form id="powerEdit">
@@ -15,7 +16,13 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
         ${area('description','Efeito, execução e limites',p.description)}
         <div class="pair"><label>Patamar<select name="tier">${options(choices(P.bases,' PA'),p.tier)}</select></label>
           <label>Escala<select name="scale">${options(choices(P.scales,'×'),p.scale)}</select></label></div>
-        <div class="pair">${field('simple','Extras simples (+1)',p.simple)}${field('tactical','Extras táticos (+2)',p.tactical)}</div>
+        <div class="power-extras"><h3>Extras</h3>
+          <p>Escolha quantidades; os custos entram automaticamente no orçamento. Combine a aplicação dos efeitos com o mestre.</p>
+          ${[['simple','Extras simples · +1 PA cada'],['tactical','Extras complexos · +2 PA cada']].map(([kind,label])=>`<details class="extra-group" ${Object.entries(P.extras).some(([k,v])=>v.kind===kind&&p.extras?.[k])||extraInfo.remaining[kind]?'open':''}><summary>${label} <span data-extra-total="${kind}">${extraInfo.totals[kind]}</span></summary>
+          ${Object.entries(P.extras).filter(([,option])=>option.kind===kind).map(([key,option])=>`<label class="extra-line"><span>${esc(option.name)}</span><input aria-label="${esc(option.name)}" type="number" min="0" max="9999" step="1" inputmode="numeric" name="extra-${key}" value="${p.extras?.[key]||0}"></label>`).join('')}
+          <label class="extra-line"><span>Outros / sem detalhamento</span><input aria-label="${kind==='simple'?'Outros extras simples':'Outros extras complexos'}" name="other-${kind}" type="number" min="0" max="9999" step="1" inputmode="numeric" value="${extraInfo.remaining[kind]}"></label></details>`).join('')}
+          ${area('extraNotes','Detalhes dos extras (condições, efeito personalizado, limites)',p.extraNotes||'')}
+        </div>
         <details><summary>Consultar escalas</summary><p>Pessoal · corpo a corpo ou 3 a 9 m. Grupo · 3 × 3 m ou 2 a 3 alvos. Amplo · 9 × 9 m ou alcance longo. Massivo · 30 × 30 m. Colossal · 90 × 90 m.</p></details>
         <div class="discounts">${Object.entries(P.discounts).map(([k,v])=>`<label><input type="checkbox" name="mods" value="${k}" ${p.mods.includes(k)?'checked':''}> ${k} (−${v})</label>`).join('')}</div>
         ${area('pact','Condições, pacto e consequências',p.pact)}
@@ -51,7 +58,7 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
         ${P.potential(s)?`<button data-op="full">Máximo Potencial · ${C.pdCost(s,C.info(s).left)} PD</button>`:''}
         ${c.n?'<button data-op="fire">Disparar · 1 ação</button><button data-op="sustain">Sustentar · 1 ação</button><button data-op="clear">Dissipar</button>':''}</div>
       ${c.n?`<p>Quebra de concentração · Compostura ou Postura CD ${10+c.n}. ${c.over?'Falha acima do limiar causa autoexplosão pelo dano base, ignorando RD, e Caído. Resolva com o mestre.':'Se falhar, dissipe as cargas.'}</p>
-      <div class="dice"><button data-op="posture">Testar Postura</button><button data-op="composure">Testar Compostura</button></div>
+      ${digital()?'<div class="dice"><button data-op="posture">Testar Postura</button><button data-op="composure">Testar Compostura</button></div>':''}
       <div class="dice"><button data-op="focusOK">Manter concentração</button><button data-op="focusFail">Registrar quebra</button></div>
       <p>Sustente com 1 ação por turno ou dissipe as cargas. Ao encerrar carregando, reações com rolagem sofrem Revés e Bloquear vale metade.</p>`:''}
       <details><summary>Espiralar golpe</summary>
@@ -74,6 +81,9 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
         <p>${esc(p.tier)} · ${esc(p.scale)} · ${p.total} PA · ${p.actions} ações</p>
         <p>${esc(p.nature)} · ${esc(p.description)}</p>
         <p>${esc(p.mods.join(' · '))}</p>
+        ${P.extraDetails(p).entries.length?`<details class="power-extra-summary"><summary>Extras · ${p.simple} simples, ${p.tactical} complexos</summary>
+          ${P.extraDetails(p).entries.map(e=>`<p>${e.qty}× ${esc(e.name)} · +${e.qty*(e.kind==='simple'?1:2)} PA antes da escala</p>`).join('')}
+          ${p.extraNotes?`<p>${esc(p.extraNotes)}</p>`:''}</details>`:''}
         ${p.pact?`<p>Pacto e limites · ${esc(p.pact)}</p>`:''}
         ${p.mark?`<p class="${i>=limit?'effect':''}">Marca ${i>=limit?'ativa':'registrada'} · ${esc(p.mark)}</p>`:''}
         <div class="dice"><button data-op="use" data-i="${i}">Usar · ${p.pd} ${esc(p.resource.toUpperCase())}</button>
@@ -99,6 +109,14 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
       notice=msg;
       $('#powerNotice').textContent=msg;
     }
+    function overflowRoll(){
+      if(digital()||!P.spiritual(s)||!C.has(s,'Transbordando'))return Math.random;
+      const value=prompt('Transbordando: role 1d4 físico e informe o resultado (1–4).');
+      if(value===null)return null;
+      const n=Number(value);
+      if(!Number.isInteger(n)||n<1||n>4)throw Error('Informe um resultado de 1 a 4.');
+      return ()=>(n-1)/4;
+    }
     function finish(msg){
       notice=msg;
       changed();
@@ -109,13 +127,21 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
       form.oninput=()=>{
         if(locked())return;
         const f=new FormData(form),p=s.powerDraft.p;
-        for(const key of ['name','nature','description','tier','scale','pact','mark','inverse','pool','resource','round'])
-          p[key]=f.get(key)??'';
-        for(const key of ['simple','tactical','pd','actions'])p[key]=Number(f.get(key));
-        p.mods=f.getAll('mods');
-        p.free=f.has('free');
-        changed(false);
-        try{preview()}catch(err){$('#math').textContent=err.message;$('#learn').disabled=true}
+        // Validar todos os extras antes de tocar no rascunho salvo.
+        const draft={...p};
+        try{
+          P.setExtras(draft,Object.fromEntries(Object.keys(P.extras).map(k=>[k,Number(f.get('extra-'+k))])),Number(f.get('other-simple')),Number(f.get('other-tactical')));
+          for(const key of ['name','nature','description','tier','scale','pact','mark','inverse','pool','resource','round','extraNotes'])
+            draft[key]=f.get(key)??'';
+          for(const key of ['pd','actions'])draft[key]=Number(f.get(key));
+          draft.mods=f.getAll('mods');
+          draft.free=f.has('free');
+          P.quote(s,draft,s.powerDraft.index);
+          Object.assign(p,draft);
+          root.querySelectorAll('[data-extra-total]').forEach(el=>el.textContent=p[el.dataset.extraTotal]);
+          changed(false);
+          preview();
+        }catch(err){$('#math').textContent=err.message;$('#learn').disabled=true}
       };
       form.onsubmit=e=>{
         e.preventDefault();
@@ -191,8 +217,9 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
         }
         if(op==='use'){
           const price=item.resource==='pd'?C.pdCost(s,item.pd):item.pd,resource=item.resource==='pd'&&$('#powerPV')?.checked?'PV':item.resource.toUpperCase();
-          if(!confirm(`Usar ${item.name} por ${item.actions} ações e ${price} ${resource}?${C.has(s,'Transbordando')&&P.spiritual(s)?' Aplique +1 Progresso e será descontado 1d4 de PV e PS.':''}`))return;
-          const paid=P.use(s,index,!!$('#powerPV')?.checked);
+          if(!confirm(`Usar ${item.name} por ${item.actions} ações e ${price} ${resource}?${C.has(s,'Transbordando')&&P.spiritual(s)?' Aplique +1 Progresso e resolva 1d4 de dano em PV e PS.':''}`))return;
+          const random=overflowRoll();if(!random)return;
+          const paid=P.use(s,index,!!$('#powerPV')?.checked,random);
           finish(`${item.name} · ${item.actions} ações e ${paid.cost} ${paid.key.toUpperCase()} gastos. ${paid.overflow?'Transbordando · '+paid.overflow+' de PV e PS. ':''}Aplique os efeitos na mesa.`);
         }
         if(op==='charge'||op==='full'){
@@ -203,7 +230,7 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
           finish(next.auto?next.effect+' · '+next.risk:`${next.n} cargas acumuladas.`);
         }
         if(op==='sustain'){P.sustain(s);finish('Concentração sustentada neste turno.');return}
-        if(op==='posture'||op==='composure'){
+        if((op==='posture'||op==='composure')&&digital()){
           const d=rules.stats(s),name=op==='posture'?'Postura':'Compostura',attr=op==='posture'?('CON' in d.a?'CON':'EXI'):'ESP';
           if(!d.actions){feedback('Sem ações por condição. Registre a quebra automaticamente.');return}
           const p=tests.plan(s,d,{attr,selected:tests.level(s,name)?[{name,shift:0}]:[],edge:0,shift:0});
@@ -222,7 +249,8 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked}){
         if(op==='fire'||op==='clear'){
           const c=P.chi(s);
           if(!confirm(`${op==='fire'?'Disparar':'Dissipar'} ${c.n} cargas?`))return;
-          const fired=op==='fire'?P.fire(s):null;
+          const random=op==='fire'?overflowRoll():Math.random;if(!random)return;
+          const fired=op==='fire'?P.fire(s,random):null;
           if(!fired)P.clear(s);
           finish(fired?fired.effect+' '+fired.risk+(fired.overflow?' · Transbordando anterior: '+fired.overflow+' de PV e PS.':''):'Cargas dissipadas.');
         }

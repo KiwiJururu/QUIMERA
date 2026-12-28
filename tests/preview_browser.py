@@ -230,6 +230,73 @@ with sync_playwright() as pw:
     # All previously existing rows must remain byte-for-byte equal to our checkpoint.
     existing=fixture(player)["characters"]
     assert all(next(c for c in existing if c["id"]==old["id"])==old for old in saved_before["characters"])
+    # Etapa 18 — dados físicos são o padrão; ativar a rolagem NÃO grava a ficha.
+    visit(player,"/ficha?id="+new_id)
+    expect(player.locator("#digitalRolls")).not_to_be_checked()
+    player.get_by_role("button",name="Testes",exact=True).click()
+    expect(player.locator("#testFormula")).to_contain_text("1d20")
+    assert player.locator("#rollTest").count()==0
+    before_dice=fixture(player)
+    player.locator("#cd").fill("10")
+    player.locator(".physical-dice > summary").click()
+    player.locator("[data-physical-die]").fill("12")
+    player.locator("#physicalTest").click()
+    expect(player.locator("#result")).to_contain_text("10 Sucesso")
+    assert fixture(player)==before_dice
+    player.locator("#digitalRolls").check()
+    expect(player.locator("#rollTest")).to_be_visible()
+    player.reload()
+    expect(player.locator("#digitalRolls")).to_be_checked()
+    player.get_by_role("button",name="Testes",exact=True).click()
+    player.locator("#digitalRolls").uncheck()
+    assert player.locator("#rollTest").count()==0
+    assert fixture(player)==before_dice
+    player.locator("#attackMode").select_option("melee")
+    player.locator("#registerTableTest").click()
+    expect(player.locator("#sync")).to_have_text("Salvo ✓")
+    expect(player.locator("#result")).to_contain_text("Teste físico registrado")
+    assert new_sheet()["combat"]["spent"]==1
+
+    # Poderes: opções do PDF, custo, persistência e edição sem cobrança duplicada.
+    player.get_by_role("button",name="Poderes",exact=True).click()
+    player.get_by_role("button",name="Criar habilidade").click()
+    player.locator('[name="name"]').fill("Chamas")
+    player.locator(".extra-group > summary").first.click()
+    player.locator('[name="extra-damage"]').fill("1")
+    player.locator(".extra-group > summary").nth(1).click()
+    player.locator('[name="extra-condition"]').fill("1")
+    player.locator('[name="extraNotes"]').fill("Condição Em Chamas")
+    player.locator('[name="free"]').check()
+    expect(player.locator("#learn")).to_have_text("Aprender · 3 PA")
+    player.locator("#learn").click()
+    expect(player.locator("#sync")).to_have_text("Salvo ✓")
+    assert new_sheet()["creation"]["extra"]==9
+    power=new_sheet()["powers"][0]
+    assert power["extras"]=={"damage":1,"condition":1}
+    assert power["simple"]==1 and power["tactical"]==1
+    player.reload()
+    player.get_by_role("button",name="Poderes",exact=True).click()
+    player.locator(".power-extra-summary > summary").click()
+    expect(player.locator(".power-extra-summary")).to_contain_text("Aplicar condição no acerto")
+    expect(player.locator(".power-extra-summary")).to_contain_text("Condição Em Chamas")
+    player.get_by_role("button",name="Editar ou evoluir").click()
+    expect(player.locator('[name="extra-damage"]')).to_have_value("1")
+    expect(player.locator("#learn")).to_have_text("Evoluir · 0 PA")
+    player.locator("#learn").click()
+    expect(player.locator("#sync")).to_have_text("Salvo ✓")
+    assert new_sheet()["creation"]["extra"]==9
+    assert all(next(c for c in fixture(player)["characters"] if c["id"]==old["id"])==old for old in saved_before["characters"])
+    visit(master,"/?campaign=demo-novo")
+    master.locator("[data-secret]").first.click()
+    expect(master.locator("#secretDigital")).not_to_be_checked()
+    expect(master.locator("#secretPhysical")).to_be_visible()
+    for field in master.locator("#secretDice [data-physical-die]").all():
+        field.fill("1")
+    master.locator("#secretRoll button[type=submit]").click()
+    expect(master.locator("#secretResult")).to_contain_text("Total")
+    master.locator("#secretDigital").check()
+    expect(master.locator("#secretPhysical")).not_to_be_visible()
+    expect(master.locator("#secretRoll button[type=submit]")).to_have_text("Rolar em segredo")
     visit(player,"/ficha?id=demo-lia")
     # Reopen every tab on mobile/tablet/desktop and check for horizontal overflow.
     for width in (320,360,390,768,1280):

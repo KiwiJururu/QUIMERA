@@ -106,3 +106,6 @@ A cópia não é um backup externo e não deve ser exposta pela API.
 
 ### Consulta de efeitos e lembretes (Novo Quimera)
 No Resumo, cada efeito do Estado atual abre a descrição, duração/fonte quando disponível e contexto da regra, sem alterar a ficha. No painel do mestre, a Sessão ao vivo e a aba de jogadores oferecem a mesma consulta por personagem e lembretes privados. Os lembretes são texto local do navegador, isolado por conta/campanha/personagem, sem persistência no Supabase ou sincronização entre aparelhos. A ficha clássica e seus dados permanecem inalterados.
+
+### Dados físicos e extras de poderes (Novo Quimera)
+Dados físicos são o padrão; a preferência local por rolagens digitais não altera fichas. A aba Testes mantém fórmulas, permite informar os dados físicos opcionalmente e registrar ações/gastos de ataques sem rolagem. Poderes e modificações corporais têm opções de extras simples (+1 PA) e complexos (+2 PA), inclusive efeitos personalizados e contadores não detalhados de poderes legados. O campo interno `tactical` mantém compatibilidade com os poderes salvos.

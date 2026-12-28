@@ -101,12 +101,33 @@ const NovoTests = (() => {
     return {main,edge,loadPenalty,bonus,pressure,enhancement,attribute:d.a[config.attr]??0};
 
   }
-  function roll(plan,cd,alucinado,random=Math.random){
-    const die=n=>1+Math.floor(random()*n);
-    const all=Array.from({length:1+Math.abs(plan.edge)},()=>die(plan.main));
+  // Um único resolvedor para resultados físicos e digitais. A primeira
+  // sequência contém os dados principais, depois bônus e por fim Pressão.
+  function diceSpec(plan){
+    return [
+      ...Array.from({length:1+Math.abs(plan.edge)},(_,i)=>({faces:plan.main,label:'Principal '+(i+1)})),
+      ...plan.bonus.map((faces,i)=>({faces,label:'Bônus '+(i+1)})),
+      ...(plan.pressure?[{faces:plan.pressure,label:'Pressão'}]:[])
+    ];
+  }
+  function formula(plan,attr='Atributo'){
+    const edge=plan.edge<0?' (menor)':plan.edge>0?' (maior)':'';
+    return (1+Math.abs(plan.edge))+'d'+plan.main+edge+' + '+attr+' ('+plan.attribute+')'+plan.bonus.map(n=>' + d'+n).join('')+
+      (plan.pressure?' · Pressão d'+plan.pressure:'');
+  }
+  function physicalFields(plan){
+    return diceSpec(plan).map(x=>`<label>${x.label} · d${x.faces}<input data-physical-die type="number" min="1" max="${x.faces}" step="1" inputmode="numeric" placeholder="1–${x.faces}"></label>`).join('');
+  }
+  function resolve(plan,cd,alucinado,results){
+    const spec=diceSpec(plan);
+    if(!Array.isArray(results)||results.length!==spec.length||
+      results.some((n,i)=>!Number.isSafeInteger(n)||n<1||n>spec[i].faces))
+      throw Error('Informe todos os resultados físicos dentro do intervalo de cada dado.');
+    const count=1+Math.abs(plan.edge);
+    const all=results.slice(0,count);
     const chosen=plan.edge<0?Math.min(...all):Math.max(...all);
-    const values=plan.bonus.map(die);
-    const pressure=plan.pressure?die(plan.pressure):0;
+    const values=results.slice(count,count+plan.bonus.length);
+    const pressure=plan.pressure?results[results.length-1]:0;
     const keptMain=chosen>=pressure?chosen:0,keptValues=values.filter(n=>n>=pressure);
     const total=keptMain+plan.attribute+keptValues.reduce((a,b)=>a+b,0)+(plan.support||0);
     const margin=cd==null?null:total-cd;
@@ -115,6 +136,9 @@ const NovoTests = (() => {
     const result=critical&&disaster?'Decisão do mestre':disaster?'Desastre':critical?'Sucesso Brilhante':
       margin==null?'':margin>=0?'Sucesso':'Falha';
     return {all,chosen,values,total,result,margin,pressure,keptMain,keptValues};
+  }
+  function roll(plan,cd,alucinado,random=Math.random){
+    return resolve(plan,cd,alucinado,diceSpec(plan).map(x=>1+Math.floor(random()*x.faces)));
   }
   function teamwork(helpers,paranoid=false){
     if(!Array.isArray(helpers)||helpers.length>20)throw Error('Máximo de 20 ajudantes por teste.');
@@ -132,6 +156,6 @@ const NovoTests = (() => {
     return total>other||total===other&&defending?'Venceu':'Adversário venceu';
   }
   const pressureText=r=>r.pressure?' · Pressão '+r.pressure+' · dados válidos ['+[r.keptMain,...r.keptValues].filter(Boolean).join(', ')+']':'';
-  return {teamwork,opposed,pressureText,catalog,level,cost,balance,train,dice,plan,roll};
+  return {diceSpec,formula,physicalFields,resolve,teamwork,opposed,pressureText,catalog,level,cost,balance,train,dice,plan,roll};
 })();
 if(typeof module!=='undefined')module.exports=NovoTests;

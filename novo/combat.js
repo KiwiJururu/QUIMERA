@@ -146,7 +146,8 @@ function combatRules(R){
   function strike(s,mode,item,roll,range,support,moving){
     const p=attackPlan(s,mode,item,range,support,moving);
     let text='',amount=null;
-    if(item){
+    if(item&&!roll)text=' · '+item.name+' · acerto e dano resolvidos na mesa';
+    if(item&&roll){
       const miss=roll.result==='Falha'||roll.result==='Desastre';
       const pending=roll.result==='Decisão do mestre';
       const extra=mode==='melee'?Math.max(0,...(roll.keptValues||roll.values)):roll.margin;

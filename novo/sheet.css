@@ -151,3 +151,20 @@ button{white-space:normal}
 .active-effect p{margin:0 0 8px;color:#382954;white-space:pre-wrap}
 .active-effect small{display:block;padding-bottom:10px}
 .active-effect>summary:focus-visible{outline:2px solid var(--purple);outline-offset:3px}
+
+/* Configuração de extras e consulta de dados físicos */
+.power-extras{border:1px solid var(--line);border-radius:12px;padding:10px;margin:10px 0}
+.power-extras h3{margin:0 0 4px}
+.extra-group{border-top:1px solid var(--line)}
+.extra-group>summary{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:10px 0}
+.extra-group>summary span{border-radius:9px;background:#f0eaf7;padding:2px 9px}
+.extra-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0}
+.extra-line input{width:82px;flex:none;margin:0;min-height:44px}
+.dice-mode{background:#fffcf8;padding:7px 12px;border-radius:12px;margin:6px 0;color:var(--purple);font-size:13px;font-weight:650}
+.dice-mode label{display:flex;gap:8px;align-items:center;min-height:36px}
+.physical-dice{border-top:1px solid var(--line);margin-top:10px}
+.physical-dice .pair{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}
+
+.extra-group>summary::before{content:"▸";flex:none;color:var(--purple)}
+.extra-group[open]>summary::before{content:"▾"}
+.extra-group>summary span{margin-left:auto}
