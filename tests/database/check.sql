@@ -54,6 +54,11 @@ begin
     update public.characters set sheet='{}' where id='00000000-0000-4000-8000-000000000022';
     raise exception 'Stale classic tab saved into Novo';
   exception when check_violation then null; end;
+  begin
+    update public.characters set sheet='{"quimeraSystem":"novo","char":{"armor":0},"creation":{"enabled":false}}'
+      where id='00000000-0000-4000-8000-000000000022';
+    raise exception 'Classic defaults with retained marker accepted';
+  exception when check_violation then null; end;
 end $$;
 
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);

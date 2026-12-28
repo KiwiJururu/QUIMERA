@@ -72,7 +72,9 @@ try{
   assert.deepEqual(await list('characters',{id:'eq.'+pc.id},outsider),[]);
   assert.deepEqual(await update('characters',{id:'eq.'+npc.id},{name:'Bloqueado'},player),[]);
   await request(rest+'characters',{method:'POST',token:gm.token,body:{campaign_id:novo,kind:'npc',name:'Misturada',created_by:gm.id,sheet:{}},expectFailure:true});
-  console.log('PASS Auth, invites and row-level restrictions');
+  await request(rest+'characters?'+new URLSearchParams({id:'eq.'+pc.id}),{
+    method:'PATCH',token:player.token,body:{sheet:{...pc.sheet,char:{armor:0},creation:{enabled:false}}},expectFailure:true});
+  console.log('PASS Auth, invites, row-level restrictions and stale classic client rejection');
   const [m,p,o]=await Promise.all([realtime(gm,pc.id),realtime(player,pc.id),realtime(outsider,pc.id)]);
   // Two independent authenticated sessions attempt to write the same version.
   const q={id:'eq.'+pc.id,campaign_id:'eq.'+novo,updated_at:'eq.'+pc.updated_at};

@@ -48,6 +48,16 @@ begin
   if version is distinct from coalesce(new.sheet->>'quimeraSystem', 'classic') then
     raise exception 'Ficha incompatível com o sistema da campanha.' using errcode='23514';
   end if;
+  -- The old client merges default classic fields into the object and can retain
+  -- an unknown top-level marker. Reject those classic-only fields in Novo rows
+  -- even when quimeraSystem remains 'novo'. Classic rows are never normalized.
+  if version = 'novo' and (
+    new.sheet ?| array['luckSources','advPayments','levelPayments'] or
+    (new.sheet->'char') ?| array['armor','alert','concept','inventory','luckNumber','otherResources'] or
+    (new.sheet->'creation') ?| array['enabled','pa']
+  ) then
+    raise exception 'Ficha Novo Quimera contém campos da versão clássica. Atualize a página.' using errcode='23514';
+  end if;
   return new;
 end;
 $$;

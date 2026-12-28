@@ -11,6 +11,11 @@ const QuimeraSystems = (() => {
     if (!row?.id || row.campaign_id !== campaign.id ||
         (row.sheet?.quimeraSystem ?? 'classic') !== system)
       throw Error('Ficha incompatível com a campanha. Nenhuma alteração foi salva.');
+    if(system==='novo' && (
+        ['luckSources','advPayments','levelPayments'].some(k=>Object.hasOwn(row.sheet,k)) ||
+        ['armor','alert','concept','inventory','luckNumber','otherResources'].some(k=>Object.hasOwn(row.sheet.char||{},k)) ||
+        ['enabled','pa'].some(k=>Object.hasOwn(row.sheet.creation||{},k))))
+      throw Error('Ficha Novo Quimera contém campos clássicos. Atualize a página.');
     return system;
   }
   const origins = {

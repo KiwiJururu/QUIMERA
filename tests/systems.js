@@ -488,3 +488,9 @@ assert.equal(compareStamp('2026-12-27T12:00:00.123456+00','2026-12-27T12:00:00.1
 assert.equal(compareStamp('2026-12-27T12:00:00.123457Z','2026-12-27T12:00:00.123456+00:00'),1);
 assert.equal(compareStamp('2026-12-27 12:00:00.123455+00','2026-12-27T12:00:00.123456Z'),-1);
 console.log('OK — versões de sincronização com precisão de microssegundos.');
+
+const polluted=create();
+polluted.char.armor=0;
+assert.throws(()=>rules.resolve(current,{...char,campaign_id:current.id,sheet:polluted}),/campos clássicos/);
+assert.equal(rules.resolve(old,{...char,sheet:{...char.sheet,char:{armor:0},creation:{enabled:false}}}),'classic');
+console.log('OK — cliente clássico em cache não pode mesclar campos clássicos nas fichas novas.');

@@ -70,6 +70,9 @@
       }
     }catch{/* An invalid or cleared demo is ignored until the page is re-opened. */}
   });
+  function compatible(data,row){
+    try{QuimeraSystems.resolve(data.campaigns.find(c=>c.id===row.campaign_id),row);return true}catch{return false}
+  }
   const session={access_token:'demo-only',user:{id:uid,user_metadata:{display_name:role==='master'?'Mestre teste':'Jogador teste'}}};
   const ok=data=>({data,error:null}),err=message=>({data:null,error:{message}});
   const client={
@@ -112,7 +115,7 @@
             for(const value of values){
               const stamp=new Date().toISOString(),row={id:id(),is_archived:false,is_in_scene:false,folder_id:null,updated_at:stamp,created_at:stamp,...copy(value)};
               if(!visible(table,row,data))return err('Sem permissão na demonstração.');
-              if(table==='characters'&&(data.campaigns.find(c=>c.id===row.campaign_id)?.system_version??'classic')!==(row.sheet?.quimeraSystem??'classic'))return err('Ficha incompatível.');
+              if(table==='characters'&&!compatible(data,row))return err('Ficha incompatível.');
               changed.push(row);
             }
             rows.push(...changed);save(data);changed.forEach(r=>notify(table,'INSERT',r));selected=changed;
@@ -124,7 +127,7 @@
                 const old=copy(row),stamp=new Date(Math.max(Date.now(),Date.parse(row.updated_at||0)+1)).toISOString();
                 const next={...row,...copy(payload),updated_at:stamp};
                 if(!visible(table,next,data))return err('Sem permissão na demonstração.');
-                if(table==='characters'&&(row.campaign_id!==next.campaign_id||(data.campaigns.find(c=>c.id===row.campaign_id)?.system_version??'classic')!==(next.sheet?.quimeraSystem??'classic')))return err('Ficha incompatível.');
+                if(table==='characters'&&(row.campaign_id!==next.campaign_id||!compatible(data,next)))return err('Ficha incompatível.');
                 Object.assign(row,next);changed.push(row);notify(table,'UPDATE',row,old);
               }else{
                 rows.splice(rows.indexOf(row),1);notify(table,'DELETE',null,row);changed.push(row);
