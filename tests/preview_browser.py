@@ -186,6 +186,47 @@ with sync_playwright() as pw:
     expect(player.locator("#negativeBudget")).to_contain_text("5/5")
     expect(player.locator('[data-key=PER][data-delta="-1"]')).to_be_disabled()
 
+    # Etapa 17: toque nos efeitos passivos e consulte-os no painel do mestre.
+    player.get_by_role("button",name="Resumo",exact=True).click()
+    balloon=player.locator('.active-effect[data-effect="attr:CAR"]')
+    expect(balloon).to_be_visible()
+    expect(balloon.locator("p")).not_to_be_visible()
+    before_reminders=fixture(player)
+    balloon.locator("summary").click()
+    expect(balloon.locator("p")).to_contain_text("não pode acalmar a Pressão de aliados")
+    expect(balloon.locator("p")).to_be_visible()
+    player.get_by_role("button",name="Atributos",exact=True).click()
+    player.get_by_role("button",name="Resumo",exact=True).click()
+    expect(balloon).to_have_attribute("open","")
+    assert fixture(player)==before_reminders
+    visit(master,"/?campaign=demo-novo")
+    panel=master.locator("#novoReminders")
+    expect(panel).to_be_visible()
+    panel.locator(":scope > summary").click()
+    card=panel.locator(".reminder-player").filter(has_text="Teste orçamento")
+    card.locator(":scope > summary").click()
+    effect=card.locator(".reminder-effect").filter(has_text="Antipático")
+    effect.locator("summary").click()
+    expect(effect.locator("p")).to_contain_text("não pode acalmar a Pressão de aliados")
+    expect(effect.locator("p")).to_be_visible()
+    note=card.get_by_role("textbox",name="Lembrete privado")
+    note.fill("Lembrar do pacto <privado>")
+    expect(card.locator(".reminder-save")).to_contain_text("Salvo neste navegador")
+    assert fixture(master)==before_reminders
+    master.reload()
+    panel.locator(":scope > summary").click()
+    card.locator(":scope > summary").click()
+    expect(note).to_have_value("Lembrar do pacto <privado>")
+    lia=panel.locator(".reminder-player").filter(has=master.get_by_text("Lia",exact=True))
+    lia.locator(":scope > summary").click()
+    expect(lia.get_by_role("textbox",name="Lembrete privado")).to_have_value("")
+    visit(player,"/?campaign=demo-novo")
+    assert player.locator("#novoReminders").count()==0
+    assert "Lembrar do pacto" not in player.locator("body").inner_text()
+    visit(master,"/?campaign=demo-classico")
+    assert master.locator("#novoReminders").count()==0
+    assert fixture(player)==before_reminders
+
     # All previously existing rows must remain byte-for-byte equal to our checkpoint.
     existing=fixture(player)["characters"]
     assert all(next(c for c in existing if c["id"]==old["id"])==old for old in saved_before["characters"])

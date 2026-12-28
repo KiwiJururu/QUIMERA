@@ -12,6 +12,7 @@ function openNovoSheet({character,campaign},client) {
   let lastRoll = '';
   const labels={pv:'Vida',ps:'Sanidade',pd:'Desgaste'};
   let openStatus=false;
+  let openEffects=new Set();
   const back = new URL('/',location.origin);
   back.searchParams.set('campaign',campaign.id);
   const query = new URLSearchParams(location.search);
@@ -180,14 +181,7 @@ function openNovoSheet({character,campaign},client) {
     return `<div class="counter"><button aria-label="Reduzir ${title}" data-key="${key}" data-delta="-1" ${value<=min?'disabled':''}>−</button>
       <b>${value}</b><button aria-label="Aumentar ${title}" data-key="${key}" data-delta="1" ${value>=max?'disabled':''}>+</button></div>`;
   }
-  const reflexes=[
-    ['Paranoia','Sem bônus de ajuda, Laços ou testes conjuntos.','1 Regresso por criatura adjacente, até 3.'],
-    ['Obsessão','Escolha um alvo. 1 Regresso ao atacar outro.','Ataques e reações só contra o alvo escolhido.'],
-    ['Fuga','+1 Pressão se encerrar o turno ao lado de um inimigo.','Primeira ação para fugir da maior ameaça.'],
-    ['Apatia','Sem PD para forçar sucesso ou Mais uma Vez.','Sem primeira reação gratuita.'],
-    ['Impulso','Sem Mirar ou preparar defesas.','Use uma ação para avançar ou atacar uma ameaça.'],
-    ['Pânico','+1 Pressão extra se sofrer dano em PV ou PS.','Ao sofrer dano ou falhar, perca uma ação no próximo turno.']
-  ];
+  const reflexes=rules.reflexes;
   const insanity=[
     'Efeito manada · quem vê ou ouve recebe Pressão igual ao Laço.',
     'Estorvo · aliados adjacentes têm Revés na primeira ação.',
@@ -216,7 +210,7 @@ function openNovoSheet({character,campaign},client) {
     const reflex=reflexes[sheet.reflex-1];
     const config=Object.keys(labels).filter(k=>d.max[k]>0&&d.max[k]%3===2);
     return `<section><h2>Estado atual</h2>
-      ${d.effects.map(effect=>`<p class="effect">${effect}</p>`).join('')}
+      ${rules.effectDetails(sheet,d,C.effects).map(effect=>`<details class="effect active-effect" data-effect="${esc(effect.id)}" ${openEffects.has(effect.id)?'open':''}><summary>${esc(effect.title)}</summary><p>${esc(effect.text)}</p>${effect.context?`<small>${esc(effect.context)}</small>`:''}</details>`).join('')||'<p>Sem efeitos ativos.</p>'}
       ${d.hot?`<button id="rest" ${d.current.pd>0?'':'disabled'}>Confirmar descanso curto</button>
         <p>Primeiro ajuste os PD recuperados.</p>`:''}
       ${d.current.pv===0?`<h3>${d.names.pv}</h3>
@@ -746,6 +740,7 @@ function openNovoSheet({character,campaign},client) {
   },root,esc,options,rules,get:()=>sheet,changed,locked:()=>conflict});
   function render(){
     if($('#statusDetails'))openStatus=$('#statusDetails').open;
+    if(root.querySelector('.active-effect'))openEffects=new Set([...root.querySelectorAll('.active-effect[open]')].map(x=>x.dataset.effect));
     rememberPerks();
     const d=rules.stats(sheet),c=sheet.char;
     $('#identity').innerHTML=`<small>NOVO QUIMERA　 /　 NP ${d.level}</small>

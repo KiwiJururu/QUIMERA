@@ -9,3 +9,23 @@
 .turns button.btn{min-height:44px;padding:7px 10px}
 .turn-actions:empty{display:none}
 @media(max-width:430px){.turns summary span{float:none;display:inline-block}.turns{padding:9px}.turn-person{padding:6px 0}}
+
+.reminders>summary,.reminder-player>summary,.reminder-effect>summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px;justify-content:space-between;list-style:none;padding:10px 0}
+.reminders summary::-webkit-details-marker{display:none}
+.reminders summary::after{content:'+';font-weight:800;font-size:19px;color:#593986;margin-left:auto}
+.reminders details[open]>summary::after,.reminders[open]>summary::after{content:'−'}
+.reminders summary:focus-visible{outline:2px solid #593986;outline-offset:2px}
+.reminder-player{border-top:1px solid #ded4e5;padding:4px 0 10px}
+.reminder-player>summary{justify-content:flex-start}
+.reminder-player>summary small{flex-basis:100%;margin:0}
+.reminder-stats{font-weight:700}
+.reminder-effect{background:#faf0df;border-left:3px solid #b47934;border-radius:0 8px 8px 0;padding:0 10px;margin:5px 0}
+.reminder-effect>summary{font-weight:650}
+.reminder-effect p{padding-bottom:5px;color:#382954;white-space:pre-wrap}
+.reminder-effect small{padding-bottom:8px}
+.reminder-label{display:block;font-size:13px;font-weight:700;margin-top:12px}
+.reminders textarea{box-sizing:border-box;width:100%;min-height:80px;resize:vertical;border:1px solid #cabedd;border-radius:10px;padding:10px;font:inherit;background:#fff;color:#382954}
+.reminders{background:var(--cream,#fffaf2);border:1px solid #cabedd;border-radius:16px;margin:0 0 18px;padding:12px;color:#382954;overflow-wrap:anywhere}
+.reminders summary{cursor:pointer;font-size:15px;font-weight:800;min-height:44px}
+.reminders summary span{font-size:12px;padding:3px 6px;background:#ede6fa;border-radius:8px}
+.reminders p,.reminders small{display:block;font-size:13px;margin:4px 0;color:#604e72}

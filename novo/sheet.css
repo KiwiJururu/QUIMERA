@@ -140,3 +140,14 @@ button{white-space:normal}
 .negative-budget.negative-over{background:#fff1ea;border-color:#edb5a5}
 .negative-over .negative-title,.negative-over small{color:#932d26}
 .negative-over progress{accent-color:#932d26}
+
+/* Efeitos ativos: área inteira clicável, sem depender de hover. */
+.active-effect{margin:6px 0;border-radius:0 10px 10px 0;padding:0 12px;color:#382954}
+.active-effect>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:10px 0;color:inherit;font-weight:650;list-style:none}
+.active-effect>summary::-webkit-details-marker{display:none}
+.active-effect>summary::after{content:'+';font-size:20px;color:var(--purple);flex:none}
+.active-effect[open]>summary::after{content:'−'}
+.active-effect[open]>summary{margin:0}
+.active-effect p{margin:0 0 8px;color:#382954;white-space:pre-wrap}
+.active-effect small{display:block;padding-bottom:10px}
+.active-effect>summary:focus-visible{outline:2px solid var(--purple);outline-offset:3px}

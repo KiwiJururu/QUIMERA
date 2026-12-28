@@ -598,3 +598,41 @@ console.log('OK — cliente clássico em cache não pode mesclar campos clássic
   assert.throws(()=>rules.changeAttribute(alien,'CAR',-1),/Limite total/);
   console.log('OK — limite agregado de 5 pontos negativos, bônus racial, reposição, origens e fichas legadas.');
 }
+
+{
+  const C=require('../dist/novo/combat.js')(rules);
+  const reminders=require('../dist/novo/reminders.js');
+  // Every passive, including alternative-origin attributes, has an explanation.
+  const passives={CON:'Debilitado',EXI:'Efêmero',FOR:'Frágil',DES:'Desajeitado',INT:'Limitado',PER:'Desatento',CAR:'Antipático',ESP:'Desalmado',LIN:'Degenerado'};
+  for(const [attr,name] of Object.entries(passives)){
+    const s=create(attr==='EXI'?'Espírito':attr==='LIN'?'Alienígena':'Humano');
+    s.attrs[attr]=-1;
+    const before=structuredClone(s);
+    const effects=rules.effectDetails(s,rules.stats(s),C.effects);
+    const e=effects.find(x=>x.id==='attr:'+attr);
+    assert.equal(e.title,name+' ('+attr+')');
+    assert.ok(e.text.length>55);
+    assert.match(e.context,/abaixo de 0/);
+    if(attr==='CAR')assert.match(e.text,/Pressão de aliados/);
+    assert.deepEqual(s,before);
+  }
+  const s=create();
+  s.resources={pv:0,ps:0,pd:0};s.scars=1;s.pressure=2;s.reflex=1;
+  C.condition(s,'Atordoado',2,'Magia do inimigo');
+  const before=structuredClone(s),d=rules.stats(s),effects=rules.effectDetails(s,d,C.effects);
+  for(const id of ['stage:pv:0','stage:pv:1','stage:pv:2','stage:ps:0','stage:ps:1','stage:ps:2','stage:pd:0','stage:pd:1','stage:pd:2','pressure','scars','reflex','combat:Atordoado'])
+    assert.ok(effects.find(e=>e.id===id),id);
+  assert.match(effects.find(e=>e.id==='pressure').context,/d6/);
+  assert.match(effects.find(e=>e.id==='combat:Atordoado').context,/2 rodada.*Magia do inimigo/);
+  assert.match(effects.find(e=>e.id==='combat:Atordoado').text,/1 ação depois/);
+  assert.deepEqual(s,before);
+  assert.equal(rules.effectDetails(create()).length,0);
+  assert.equal(reminders.allowed(current,'master','master1'),true);
+  assert.equal(reminders.allowed(current,'player','player1'),false);
+  assert.equal(reminders.allowed(old,'master','master1'),false);
+  assert.equal(reminders.allowed(current,'master',null),false);
+  assert.notEqual(reminders.storageKey('a','b','c'),reminders.storageKey('a','b','d'));
+  assert.notEqual(reminders.storageKey('a','b','c'),reminders.storageKey('a','z','c'));
+  assert.notEqual(reminders.storageKey('a','b','c'),reminders.storageKey('x','b','c'));
+  console.log('OK — efeitos completos em consulta somente leitura; lembretes limitados ao mestre e isolados por conta, campanha e personagem.');
+}

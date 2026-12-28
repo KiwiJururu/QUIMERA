@@ -103,3 +103,6 @@ A cópia não é um backup externo e não deve ser exposta pela API.
   permitido. Fichas Novo antigas acima do limite não são recalculadas:
   há aviso, correção manual e bloqueio de novo excesso/encerramento da
   criação enquanto excedido. Sem alteração no Clássico, nem migração.
+
+### Consulta de efeitos e lembretes (Novo Quimera)
+No Resumo, cada efeito do Estado atual abre a descrição, duração/fonte quando disponível e contexto da regra, sem alterar a ficha. No painel do mestre, a Sessão ao vivo e a aba de jogadores oferecem a mesma consulta por personagem e lembretes privados. Os lembretes são texto local do navegador, isolado por conta/campanha/personagem, sem persistência no Supabase ou sincronização entre aparelhos. A ficha clássica e seus dados permanecem inalterados.

@@ -37,6 +37,67 @@ const QuimeraSystems = (() => {
     PER:['Percepção','Desatento'], CAR:['Carisma','Antipático'],
     ESP:['Espírito','Desalmado'], LIN:['Linhagem','Degenerado']
   };
+  // Descrições de consulta do sistema (PDF, p. 8 e pp. 11–14).
+  const passiveEffects={
+    FOR:'Não pode empunhar armas Pesadas e sofre Revés para empurrar, agarrar, escalar ou quebrar objetos.',
+    DES:'Sofre Revés em Esquivar e testes de equilíbrio, perde 1,5 m de deslocamento e sofre Regresso Extremo no Dado de Fuga (mínimo d4).',
+    CON:'O limite de rodadas em Morrendo cai para 3. Sofre Revés para resistir a venenos, doenças e exaustão.',
+    INT:'Combina no máximo 1 Perícia Livre em testes de raciocínio, ciência ou técnica.',
+    PER:'Sofre Revés em iniciativa e nunca nota pistas ocultas passivamente.',
+    CAR:'Sofre Revés para convencer ou inspirar, não pode acalmar a Pressão de aliados e desconhecidos iniciam interações desconfiados.',
+    ESP:'Sofre Revés para resistir a possessões ou maldições e tem Fraco (×2) contra qualquer efeito ou dano de origem espiritual.',
+    EXI:'O limite de rodadas de Dissipação e de Fissuras Espirituais cai para 3. O custo de PD da Intangibilidade aumenta em +1 e sofre Revés para resistir a banimento ou selamento.',
+    LIN:'Sofre Revés para resistir a doenças e toxinas, além de ser Fraco (×2) contra fontes de aspecto Químico, Necrótico ou efeitos de ambientes diferentes do seu planeta natal.'
+  };
+  const reflexes=[
+    ['Paranoia','Sem bônus de ajuda, Laços ou testes conjuntos.','1 Regresso por criatura adjacente, até 3.'],
+    ['Obsessão','Escolha um alvo. 1 Regresso ao atacar outro.','Ações ofensivas e reações só contra o alvo escolhido.'],
+    ['Fuga','+1 Pressão se encerrar o turno ao lado de um inimigo.','Primeira ação de cada turno para fugir da maior ameaça.'],
+    ['Apatia','Sem PD para forçar sucesso ou Mais uma Vez.','Sem primeira reação gratuita.'],
+    ['Impulso','Sem Mirar ou preparar defesas.','Use uma ação para avançar ou atacar uma ameaça.'],
+    ['Pânico','+1 Pressão extra se sofrer dano em PV ou PS.','Ao sofrer dano ou falhar, perca uma ação no próximo turno.']
+  ];
+  // Consulta somente leitura. As penalidades de marcos são cumulativas.
+  function effectDetails(s,d=stats(s),combatEffects={}){
+    const entries=[];
+    const add=(id,title,text,context='')=>entries.push({id,title,text,context});
+    const spirit='EXI' in d.a,scars=s.scars||0,pressure=s.pressure||0;
+    const limit=(d.a[spirit?'EXI':'CON']<0?3:4)-scars;
+    for(const k of Object.keys(d.a))if(d.a[k]<0)
+      add('attr:'+k,attributes[k][1]+' ('+k+')',passiveEffects[k],
+        'Condição passiva · ativa enquanto '+attributes[k][0]+' estiver abaixo de 0 ('+d.a[k]+').');
+    for(const key of ['pv','ps','pd']){
+      for(const stage of resourceDetails(s,d,key).stages.filter(x=>x.active)){
+        let desc=stage.text;
+        if(key==='pv'&&stage.n===0)desc=spirit?
+          'No início do turno, teste 1d20 + Compostura contra CD 10 + estágio. Sobreviver gera uma Fissura Espiritual. Limite atual: '+Math.max(0,limit)+' rodadas; ao esgotá-lo, Dissipação permanente.':
+          'No início do turno, teste 1d20 + Fortitude contra CD 10 + estágio. Aliados podem fazer testes de recuperação com a mesma CD. Sucesso deixa 1 PV e gera um Ferimento; cura de aliado também encerra Morrendo. Dano equivalente ao dobro do total de PV causa morte imediata. Limite atual: '+Math.max(0,limit)+' rodadas.';
+        if(key==='ps'&&stage.n===0)desc='A primeira ação de cada turno é consumida pela rolagem de 1d6 de Insanidade. O mestre escolhe o próximo na iniciativa. Ao final do turno, teste 1d20 + Compostura contra CD 12 + (Pressão × 2) para retornar a Abalado com 1 PS. Quatro falhas geram Trauma Permanente; depois, sair de Insanidade exige ajuda aliada (Carisma + até 2 perícias livres).';
+        add('stage:'+key+':'+stage.n,stage.name+' ('+key.toUpperCase()+')',desc,
+          'Marco '+stage.n+' · '+d.current[key]+'/'+d.max[key]+' '+key.toUpperCase()+' · penalidades cumulativas.');
+      }
+    }
+    if(d.hot&&d.state.pd!==0)add('hot','Superaquecimento',resourceDetails(s,d,'pd').stages.find(x=>x.n===0).text,'Persiste até confirmar descanso curto.');
+    if(d.state.ps!=null&&d.state.ps<=2){
+      const ref=reflexes[s.reflex-1];
+      if(ref)add('reflex','Reflexo mental · '+ref[0],ref[d.state.ps<=1?2:1],
+        d.state.ps<=1?'Versão grave (Alucinado).':'Versão Abalado.');
+      else add('reflex','Reflexo mental a sortear','Role 1d6 ao chegar em Abalado para determinar o Reflexo Mental. Em Alucinado, aplique a versão grave.');
+    }
+    if(pressure>0)add('pressure','Pressão '+pressure,
+      'Adicione um Dado de Pressão (nível 1: d4; nível 2: d6; nível 3: d8) a todas as rolagens. Descarte da soma todo dado cujo resultado seja inferior ao do Dado de Pressão. Verifique o 1 natural antes do descarte: ainda pode ocorrer Desastre. Alivie com Inspiração (aliados) ou Compostura (si mesmo).',
+      'Dado de Pressão atual: '+(['','d4','d6','d8'][pressure]||'a conferir')+'.');
+    if(scars>0)add('scars',(spirit?'Fissuras Espirituais':'Ferimentos')+' · '+scars,
+      spirit?'Cada sobrevivência à Dissipação acrescenta 1 Fissura, reduzindo em 1 turno o limite da próxima queda. Com 4 (ou 3 se Efêmero), dissipa-se permanentemente ao zerar PV. Cura por Meditar em descanso (metade da recuperação de PS nessa ação) ou ritual de restauração espiritual.':
+      'Sobreviver a Morrendo ou receber ataques muito poderosos gera 1 Ferimento, reduzindo em 1 turno o limite da próxima queda. Com 4 (ou 3 se Debilitado), morre imediatamente ao zerar PV.',
+      'Limite restante na próxima queda: '+Math.max(0,limit)+' rodadas.');
+    for(const c of s.combat?.conditions||[]){
+      add('combat:'+c.name,c.name, Object.hasOwn(combatEffects,c.name)?combatEffects[c.name]:'Descrição não cadastrada. Consulte o mestre.',
+        'Condição de combate · '+(c.duration?c.duration+' rodada(s) restante(s).':'Remoção manual.')+(c.note?' Fonte/nota: '+c.note:''));
+    }
+    d.bag.warnings.forEach((warning,i)=>add('bag:'+i,warning.split(' · ')[0],warning,'Equipamento / carga.'));
+    return entries;
+  }
   function creationBudget(origin,base=0){
     const total=base+(origin==='Humano'?5:0);
     if(!Number.isSafeInteger(base)||base<0||!Number.isSafeInteger(total))
@@ -96,7 +157,7 @@ const QuimeraSystems = (() => {
       ps:['Insanidade: primeira ação consumida por 1d6; mestre escolhe o próximo na iniciativa. No fim do turno, teste Compostura contra CD 12 + (Pressão × 2). Quatro falhas geram Trauma Permanente.',
         'Desastre no d20 de 1 a 3 e Reflexo Mental agravado.',
         'Percepção, Investigação e Observação em segredo (só o mestre vê); adquira um Reflexo Mental (1d6).','Sem penalidades deste recurso.'],
-      pd:['Superaquecimento: após falha, teste CD 10 + margem de falha. Colapso por 1d6 rodadas; pode gastar PV como PD. Só termina após descanso curto.',
+      pd:['Superaquecimento: após falha, teste CD 10 + margem de falha. Colapso: fica inconsciente por 1d6 rodadas. Pode gastar PV como PD (1 PV = 1 PD). Só termina após pelo menos um descanso curto.',
         'Revés em todas as reações; sem Aprimoramento ou Movimentar no Limite.',
         'Reações custam +1 PD, inclusive a primeira; sem Mais uma Vez.','Sem penalidades deste recurso.']
     };
@@ -264,6 +325,6 @@ const QuimeraSystems = (() => {
     s.char.pa-=d.paLimit;
     s.char.level++;
   }
-  return {resourceDetails,creationBudget,adjustCreationPA,changeAttribute,finalize,advance,startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
+  return {effectDetails,reflexes,resourceDetails,creationBudget,adjustCreationPA,changeAttribute,finalize,advance,startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
 })();
 if (typeof module !== 'undefined') module.exports = QuimeraSystems;
