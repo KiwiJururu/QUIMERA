@@ -1,0 +1,50 @@
+name: Novo Quimera - regressões isoladas
+on:
+  push:
+    branches: [novo-quimera]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run build
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture_only
+          POSTGRES_DB: quimera_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d quimera_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: fixture_only
+      PGDATABASE: quimera_fixture
+    steps:
+      - uses: actions/checkout@v4
+      - name: Schema fictício, migração e permissões
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f tests/database/bootstrap.sql
+          for file in supabase/migrations/202608*.sql; do
+            psql -v ON_ERROR_STOP=1 -f "$file"
+          done
+          psql -v ON_ERROR_STOP=1 -f tests/database/seed.sql
+          psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261227000100_campaign_system.sql
+          psql -v ON_ERROR_STOP=1 -f tests/database/check.sql

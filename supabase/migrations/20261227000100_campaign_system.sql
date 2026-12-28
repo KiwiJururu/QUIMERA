@@ -26,7 +26,7 @@ create function public.keep_campaign_system() returns trigger
 language plpgsql set search_path = public, pg_temp as $$
 begin
   if new.system_version is distinct from old.system_version then
-    raise exception 'Não é possível trocar o sistema de uma campanha.';
+    raise exception 'Não é possível trocar o sistema de uma campanha.' using errcode='23514';
   end if;
   return new;
 end;
@@ -41,13 +41,12 @@ declare
   version text;
 begin
   if tg_op = 'UPDATE' and new.campaign_id is distinct from old.campaign_id then
-    raise exception 'Não é possível mover a ficha para outra campanha.';
+    raise exception 'Não é possível mover a ficha para outra campanha.' using errcode='23514';
   end if;
   select coalesce(system_version, 'classic') into strict version
     from public.campaigns where id = new.campaign_id;
-  if (version = 'novo') is distinct from
-     coalesce(new.sheet->>'quimeraSystem' = 'novo', false) then
-    raise exception 'Ficha incompatível com o sistema da campanha.';
+  if version is distinct from coalesce(new.sheet->>'quimeraSystem', 'classic') then
+    raise exception 'Ficha incompatível com o sistema da campanha.' using errcode='23514';
   end if;
   return new;
 end;
