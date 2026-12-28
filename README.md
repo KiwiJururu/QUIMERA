@@ -92,3 +92,14 @@ A cópia não é um backup externo e não deve ser exposta pela API.
   busca, filtros, aquisição, descompra, maestrias e Sorte.
 - Sem nova migração: a atualização reaproveita creation.extra das fichas Novo;
   abrir uma ficha não recalcula esse valor e nenhum dado Clássico é alterado.
+
+### Etapa 16 — resumo dos status e limite negativo global
+
+- Um único painel expansível no Resumo reúne fórmulas, marcos e efeitos
+  de PV, PS e PD; abrir ou fechar não altera a ficha.
+- O orçamento de atributos permite no máximo cinco pontos negativos
+  acumulados na distribuição base, antes de bônus de origem. Aumentar um
+  negativo libera espaço, enquanto devolver pontos positivos continua
+  permitido. Fichas Novo antigas acima do limite não são recalculadas:
+  há aviso, correção manual e bloqueio de novo excesso/encerramento da
+  criação enquanto excedido. Sem alteração no Clássico, nem migração.

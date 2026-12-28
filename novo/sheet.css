@@ -125,3 +125,18 @@ button{white-space:normal}
 #perks .perk-group{background:#fffcf8;border:1px solid var(--line);border-radius:10px;padding:0 10px;margin:0 0 8px}
 #perks .perk-card button{max-width:100%}
 @media(max-width:360px){.pa-grid>div{padding:8px}.pa-edit button{padding-inline:8px}.perk-attribute>summary>small,.perk-group>summary>small{font-size:11px}}
+
+/* Um único painel de referência no Resumo; orçamento negativo global. */
+#statusDetails{margin-top:8px}
+#statusDetails>summary{display:flex;justify-content:flex-start;width:100%;border-radius:12px}
+#statusDetails>summary::after{margin-left:auto}
+.status-details-body{display:grid;gap:8px;margin-top:8px}
+.status-details-body .status-content{margin-top:0}
+.status-content h3{margin:0 0 10px;color:var(--purple)}
+.negative-budget{background:#f5f0fa;border:1px solid var(--line);padding:10px 12px;border-radius:12px;margin:10px 0}
+.negative-title{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--purple)}
+.negative-budget progress{accent-color:var(--purple);margin:8px 0 4px}
+.negative-budget small{display:block}
+.negative-budget.negative-over{background:#fff1ea;border-color:#edb5a5}
+.negative-over .negative-title,.negative-over small{color:#932d26}
+.negative-over progress{accent-color:#932d26}

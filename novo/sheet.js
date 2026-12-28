@@ -11,7 +11,7 @@ function openNovoSheet({character,campaign},client) {
   let tab='Resumo', dirty=false, busy=false, conflict=false, timeout, revision=0, pending, checking=false, live=false;
   let lastRoll = '';
   const labels={pv:'Vida',ps:'Sanidade',pd:'Desgaste'};
-  const openStatus=new Set();
+  let openStatus=false;
   const back = new URL('/',location.origin);
   back.searchParams.set('campaign',campaign.id);
   const query = new URLSearchParams(location.search);
@@ -308,19 +308,17 @@ function openNovoSheet({character,campaign},client) {
   }
   function detailStatus(d,k){
     const info=rules.resourceDetails(sheet,d,k);
-    return `<details class="status-detail" data-status-detail="${k}" ${openStatus.has(k)?'open':''}>
-      <summary aria-label="Detalhes de ${labels[k]} (${k.toUpperCase()})"><span class="status-bubble" aria-hidden="true">ⓘ</span> Detalhes de ${k.toUpperCase()}</summary>
-      <div class="status-content">
+    return `<div class="status-content" data-status-section="${k}">
+        <h3>${labels[k]} (${k.toUpperCase()})</h3>
         <div class="status-calculation"><strong>Máximo: ${d.max[k]}</strong><p>${info.formula} = ${info.math} = ${d.max[k]}</p></div>
         <p><strong>Marco atual:</strong> ${d.state[k]==null?'A definir':d.state[k]+' · '+d.names[k]}</p>
-        <p>Os efeitos de perda de marcos são cumulativos.</p>
         ${info.stages.map(m=>`<div class="status-stage ${m.current?'current-stage':m.active?'active-stage':''}">
           <div><strong>${m.n} · ${m.name}</strong><small>${m.range==='—'?'Sem faixa inteira':m.range+' '+k.toUpperCase()} ${m.current?' · Atual':m.active?' · Em efeito':''}</small></div>
           <p>${m.text}</p></div>`).join('')}
         ${info.pending?`<p class="effect">Marco em ${info.pending} ${k.toUpperCase()} a definir. Ajuste em Estado atual → Distribuição dos marcos.</p>`:''}
         ${d.current[k]===null?'<p class="effect">Máximo não positivo; confirme com o mestre.</p>':''}
         ${k==='pd'&&d.hot&&d.state.pd!==0?'<p class="effect">Superaquecimento ainda ativo até confirmar descanso curto.</p>':''}
-      </div></details>`;
+      </div>`;
   }
   function learningSummary(d){
     return `<section class="learning-summary"><h2>Aprendizado (PA)</h2>
@@ -330,12 +328,17 @@ function openNovoSheet({character,campaign},client) {
   }
   function overview(d){
     const c=sheet.char;
-    return `<section><h2>Status</h2>${Object.keys(labels).map(k=>`
+    return `<section><h2>Resumo dos status</h2>${Object.keys(labels).map(k=>`
       <div class="resource-card"><div class="row">
         <div class="grow"><strong>${labels[k]}</strong> <small>/ ${d.max[k]} ${k.toUpperCase()}</small>
         ${d.current[k]===null?'':`<progress class="${k}" max="${d.max[k]}" value="${d.current[k]}" aria-label="${labels[k]}"></progress><small>${d.names[k]}</small>`}</div>
         ${d.current[k]===null?'A definir':counter(k,d.current[k],0,d.max[k],labels[k])}
-      </div>${detailStatus(d,k)}</div>`).join('')}
+      </div></div>`).join('')}
+      <details class="status-detail" id="statusDetails" ${openStatus?'open':''}>
+        <summary><span class="status-bubble" aria-hidden="true">ⓘ</span> Detalhes dos status</summary>
+        <p>Os efeitos de perda de marcos são cumulativos.</p>
+        <div class="status-details-body">${Object.keys(labels).map(k=>detailStatus(d,k)).join('')}</div>
+      </details>
       </section>${learningSummary(d)}
       ${combat.html(d)}${defenses(d)}${conditionPanel(d)}<section><h2>Movimento e porte</h2><p>${d.actions} ações por turno antes de outros efeitos.</p>
         <div class="stats"><span><b>${d.movement.toLocaleString('pt-BR')} m</b>Deslocamento</span><span><b>${d.capacity}</b>Carga</span><span><b>${d.armor}</b>RD de porte</span></div>
@@ -349,17 +352,26 @@ function openNovoSheet({character,campaign},client) {
   function attributes(d){
     return `<section><h2>Distribuir pontos</h2>
       <p>${d.left} livres · Limite ${d.limit} · ${d.slots} espaços de vantagem</p>
+      <div id="negativeBudget" class="negative-budget ${d.negativeUsed>d.negativeLimit?'negative-over':''}" role="status">
+        <div class="negative-title"><strong>Pontos negativos</strong><b>${d.negativeUsed}/${d.negativeLimit}</b></div>
+        <progress max="${d.negativeLimit}" value="${Math.min(d.negativeUsed,d.negativeLimit)}" aria-label="Pontos negativos utilizados"></progress>
+        <small>${d.negativeUsed>d.negativeLimit?`Excedente de ${d.negativeUsed-d.negativeLimit} ponto(s) nesta ficha. Corrija manualmente; os valores salvos foram preservados.`:d.negativeLeft===0?'Limite total atingido. Aumente um atributo negativo para liberar pontos.':`${d.negativeLeft} ponto(s) negativo(s) ainda disponíveis entre todos os atributos.`}</small>
+      </div>
       <p>${sheet.creation.closed?'Criação encerrada · aumente atributos com os pontos recebidos ao evoluir.':'Criação aberta · revise atributos e a habilidade inicial.'}</p>
-      ${sheet.creation.closed?'<button id="reopenCreation">Reabrir para correção</button>':`<button id="finishCreation" ${d.left!==0?'disabled':''}>Encerrar criação</button>`}
+      ${sheet.creation.closed?'<button id="reopenCreation">Reabrir para correção</button>':`<button id="finishCreation" ${d.left!==0||d.negativeUsed>d.negativeLimit?'disabled':''}>Encerrar criação</button>`}
       ${Object.entries(d.a).map(([k,n])=>{
-        const [name,condition]=rules.attributes[k];
+        const [name,condition]=rules.attributes[k],raw=sheet.attrs[k];
+        // Com o orçamento esgotado, ainda se pode devolver um ponto positivo
+        // (até a base zero), mas não se pode criar ou aprofundar negativos.
+        const min=sheet.creation.closed||raw<=0&&d.negativeLeft===0?n:
+          Math.max(-5,Math.min(0,raw)-d.negativeLeft)+Number(sheet.char.bonus===k);
         return `<div class="row"><div class="grow"><strong>${name}</strong>
           <small>${k}${sheet.char.bonus===k?' · +1 racial':''}</small>
           ${n<0?`<small class="warning">${condition}</small>`:''}
           ${n>=4?`<small>Maestria ${rules.mastery(n)}</small>`:''}</div>
-          ${counter(k,n,sheet.creation.closed?n:-5+Number(sheet.char.bonus===k),d.left>0?d.limit:n,name)}</div>`;
+          ${counter(k,n,min,d.left>0?d.limit:n,name)}</div>`;
       }).join('')}
-      <details><summary>Distribuição de criação</summary><p>Você começa com dois pontos e recebe um por nível adicional. Reduzir um atributo libera um ponto e valores negativos ativam condições. A prévia mantém a edição de criação aberta.</p></details>
+      <details><summary>Distribuição de criação</summary><p>Você começa com dois pontos e recebe um por nível adicional. Reduzir um atributo libera um ponto. O total de pontos negativos da distribuição base (antes de bônus raciais) não pode passar de 5, mesmo distribuído em vários atributos. Valores negativos ativam condições.</p></details>
       </section>
       <section><h2>Teste puro</h2><p>Role 1d20 + atributo. Nenhum recurso será gasto.</p>
         <div class="dice">${Object.keys(d.a).map(k=>`<button data-roll="${k}">${k}</button>`).join('')}</div>
@@ -733,9 +745,7 @@ function openNovoSheet({character,campaign},client) {
     selectWeapon(item);tab='Testes';config.attack=C.weaponMode(item);result='';render();$('nav').scrollIntoView();
   },root,esc,options,rules,get:()=>sheet,changed,locked:()=>conflict});
   function render(){
-    root.querySelectorAll('[data-status-detail]').forEach(el=>{
-      if(el.open)openStatus.add(el.dataset.statusDetail);else openStatus.delete(el.dataset.statusDetail);
-    });
+    if($('#statusDetails'))openStatus=$('#statusDetails').open;
     rememberPerks();
     const d=rules.stats(sheet),c=sheet.char;
     $('#identity').innerHTML=`<small>NOVO QUIMERA　 /　 NP ${d.level}</small>

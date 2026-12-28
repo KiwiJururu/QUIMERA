@@ -187,8 +187,13 @@ const QuimeraSystems = (() => {
     if(bag.load===2)bag.warnings.push('Sobrecarga extrema · meio deslocamento, Regresso Extremo na fuga, Revés físico e em reações. Desconte 1 PD por cena.');
     return bag;
   }
+  const negativeLimit=5;
+  // Contabiliza os pontos negativos na distribuição base, sem compensar com
+  // atributos positivos ou com o bônus gratuito de Vigor.
+  const negativePoints=attrs=>Object.values(attrs).reduce((sum,n)=>sum+Math.max(0,-n),0);
   function stats(sheet) {
     const {level,bonus,size} = sheet.char, a = {...sheet.attrs};
+    const negativeUsed=negativePoints(sheet.attrs);
     if (bonus) a[bonus]++;
     const [base,imposition,stealth,armor] = sizes[size];
     const body = a.CON ?? a.EXI, energy = a.ESP ?? a.LIN;
@@ -227,6 +232,7 @@ const QuimeraSystems = (() => {
     return {bag,ref,rd,rdm,state,names,effects,hot,conditions,actions:unable?0:loseAction?2:3,a,max,current,level,imposition,stealth,armor,
       limit:level<=5?8:level<=10?12:level<=15?16:18,
       left:1+level-Object.values(sheet.attrs).reduce((sum,n)=>sum+n,0),
+      negativeUsed,negativeLimit,negativeLeft:Math.max(0,negativeLimit-negativeUsed),
       capacity:6+a.FOR+imposition, paLimit:6+2*level,
       movement,
       slots:Object.values(a).reduce((sum,n)=>sum+mastery(n),0)
@@ -238,11 +244,18 @@ const QuimeraSystems = (() => {
     if(delta<0&&s.creation.closed)throw Error('Criação encerrada. Reabra somente para correção.');
     const raw=s.attrs[key]+delta,next=d.a[key]+delta;
     if(raw< -5||next>d.limit||delta>0&&d.left<1)throw Error('Limite de atributos atingido.');
+    const nextNegative=d.negativeUsed-Math.max(0,-s.attrs[key])+Math.max(0,-raw);
+    // Fichas anteriores fora do limite continuam legíveis e corrigíveis.
+    // Só impedir aumentar o excedente, nunca alterar valores já gravados.
+    if(nextNegative>negativeLimit&&nextNegative>d.negativeUsed)
+      throw Error('Limite total de 5 pontos negativos atingido entre todos os atributos.');
     if(mastery(next)<slots)throw Error('Esse marco sustenta uma vantagem. Desfaça a compra antes de reduzir.');
     s.attrs[key]=raw;
   }
   function finalize(s){
-    if(stats(s).left!==0)throw Error('Distribua todos os pontos de atributo antes de encerrar a criação.');
+    const d=stats(s);
+    if(d.negativeUsed>negativeLimit)throw Error('Reduza o total de pontos negativos a 5 antes de encerrar a criação.');
+    if(d.left!==0)throw Error('Distribua todos os pontos de atributo antes de encerrar a criação.');
     s.creation.closed=true;
   }
   function advance(s){

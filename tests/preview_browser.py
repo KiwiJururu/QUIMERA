@@ -77,13 +77,19 @@ with sync_playwright() as pw:
         return p.evaluate('JSON.parse(localStorage.getItem("quimera-preview-fixture-v1"))')
     saved_before=fixture(player)
     expect(player.locator(".learning-summary")).to_contain_text("Criação · restante")
-    player.locator('[data-status-detail=pv] summary').click()
-    expect(player.locator('[data-status-detail=pv]')).to_contain_text("1 Regresso em perícias físicas")
-    expect(player.locator('[data-status-detail=pv] .current-stage')).to_contain_text("Saudável")
-    player.locator('[data-status-detail=ps] summary').click()
-    expect(player.locator('[data-status-detail=ps]')).to_contain_text("Reflexo Mental")
-    player.locator('[data-status-detail=pd] summary').click()
-    expect(player.locator('[data-status-detail=pd]')).to_contain_text("Superaquecimento")
+    assert player.locator(".status-detail").count()==1
+    assert player.locator(".resource-card .status-detail").count()==0
+    expect(player.locator("#statusDetails")).not_to_have_attribute("open","")
+    player.get_by_text("Detalhes dos status",exact=True).click()
+    expect(player.locator('[data-status-section=pv]')).to_contain_text("1 Regresso em perícias físicas")
+    expect(player.locator('[data-status-section=pv] .current-stage')).to_contain_text("Saudável")
+    expect(player.locator('[data-status-section=ps]')).to_contain_text("Reflexo Mental")
+    expect(player.locator('[data-status-section=pd]')).to_contain_text("Superaquecimento")
+    for key in ("pv","ps","pd"):
+        expect(player.locator('[data-status-section='+key+']')).to_be_visible()
+    player.get_by_role("button",name="Atributos",exact=True).click()
+    player.get_by_role("button",name="Resumo",exact=True).click()
+    expect(player.locator("#statusDetails")).to_have_attribute("open","")
     assert saved_before==fixture(player)
     player.get_by_role("button",name="Vantagens",exact=True).click()
     assert player.locator("[data-perk-attr]").count()==8
@@ -156,6 +162,29 @@ with sync_playwright() as pw:
     expect(player.locator("#sync")).to_have_text("Salvo ✓")
     assert new_sheet()["advantages"]==[]
     player.locator("#mine").uncheck()
+    # Pontos negativos acumulados: FOR -2 e DES -3 perfazem -5 no total.
+    player.get_by_role("button",name="Atributos",exact=True).click()
+    expect(player.locator("#negativeBudget")).to_contain_text("2/5")
+    for _ in range(3):
+        player.locator('[data-key=DES][data-delta="-1"]').click()
+    expect(player.locator("#negativeBudget")).to_contain_text("5/5")
+    for key in ("FOR","DES","CAR","ESP","PER","INT"):
+        expect(player.locator('[data-key='+key+'][data-delta="-1"]')).to_be_disabled()
+    # Ainda pode devolver um ponto de atributo positivo.
+    expect(player.locator('[data-key=CON][data-delta="-1"]')).to_be_enabled()
+    player.locator('[data-key=DES][data-delta="1"]').click()
+    expect(player.locator("#negativeBudget")).to_contain_text("4/5")
+    expect(player.locator('[data-key=CAR][data-delta="-1"]')).to_be_enabled()
+    player.locator('[data-key=CAR][data-delta="-1"]').click()
+    expect(player.locator("#negativeBudget")).to_contain_text("5/5")
+    expect(player.locator('[data-key=CAR][data-delta="-1"]')).to_be_disabled()
+    expect(player.locator("#sync")).to_have_text("Salvo ✓")
+    assert new_sheet()["attrs"]["FOR"]==-2 and new_sheet()["attrs"]["DES"]==-2 and new_sheet()["attrs"]["CAR"]==-1
+    player.reload()
+    player.get_by_role("button",name="Atributos",exact=True).click()
+    expect(player.locator("#negativeBudget")).to_contain_text("5/5")
+    expect(player.locator('[data-key=PER][data-delta="-1"]')).to_be_disabled()
+
     # All previously existing rows must remain byte-for-byte equal to our checkpoint.
     existing=fixture(player)["characters"]
     assert all(next(c for c in existing if c["id"]==old["id"])==old for old in saved_before["characters"])
@@ -166,7 +195,7 @@ with sync_playwright() as pw:
         for label in ("Resumo","Testes","Atributos","Vantagens","Poderes","Inventário","Laços","Notas"):
             player.get_by_role("button",name=label,exact=True).click()
             if label=="Resumo":
-                if player.locator("[data-status-detail]").first.get_attribute("open") is None: player.locator("[data-status-detail] > summary").first.click()
+                if player.locator("#statusDetails").get_attribute("open") is None: player.locator("#statusDetails > summary").click()
             elif label=="Vantagens":
                 if player.locator("[data-perk-attr=CON]").get_attribute("open") is None: player.locator("[data-perk-attr=CON] > summary").click()
                 if player.locator('[data-group="Dama de Aço"]').get_attribute("open") is None: player.locator('[data-group="Dama de Aço"] > summary').click()

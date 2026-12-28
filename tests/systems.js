@@ -541,3 +541,60 @@ console.log('OK — cliente clássico em cache não pode mesclar campos clássic
   assert.match(rules.resourceDetails(alien,rules.stats(alien),'ps').formula,/LIN/);
   console.log('OK — orçamento de criação configurável, reembolso, saldo explícito e detalhes de status sem escrita.');
 }
+
+// Etapa 16: cinco pontos negativos totais, sem compensação pelos positivos.
+{
+  const s=create();
+  for(let i=0;i<3;i++)rules.changeAttribute(s,'FOR',-1);
+  for(let i=0;i<2;i++)rules.changeAttribute(s,'DES',-1);
+  let d=rules.stats(s);
+  assert.equal(d.negativeUsed,5);
+  assert.equal(d.negativeLimit,5);
+  assert.equal(d.negativeLeft,0);
+  assert.equal(d.left,7);
+  for(let i=0;i<7;i++)rules.changeAttribute(s,'INT',1);
+  assert.equal(rules.stats(s).negativeUsed,5);
+  const snapshot=structuredClone(s);
+  for(const key of ['FOR','DES','CAR','CON','ESP'])assert.throws(()=>rules.changeAttribute(s,key,-1),/Limite total/);
+  assert.deepEqual(s,snapshot);
+  // Devolver um ponto positivo ainda é permitido; recuperar um negativo
+  // devolve capacidade de distribuição a qualquer outro atributo.
+  rules.changeAttribute(s,'INT',-1);
+  rules.changeAttribute(s,'FOR',1);
+  assert.equal(rules.stats(s).negativeLeft,1);
+  rules.changeAttribute(s,'CAR',-1);
+  assert.equal(rules.stats(s).negativeUsed,5);
+  rules.changeAttribute(s,'INT',1);
+  rules.finalize(s);
+  assert.equal(s.creation.closed,true);
+  // Bônus de Vigor não dá uma sexta redução na distribuição base.
+  const neo=create('Neohumano');
+  for(let i=0;i<2;i++)rules.changeAttribute(neo,'DES',-1);
+  for(let i=0;i<3;i++)rules.changeAttribute(neo,'FOR',-1);
+  assert.equal(rules.stats(neo).a.DES,-1);
+  assert.equal(rules.stats(neo).negativeUsed,5);
+  assert.throws(()=>rules.changeAttribute(neo,'PER',-1),/Limite total/);
+  // Ficha pré-existente fora do limite: leitura não muda nada, e correção
+  // incremental continua possível. Não encerra enquanto houver excedente.
+  const legacy=create();
+  Object.assign(legacy.attrs,{FOR:-3,DES:-3,CON:8});
+  const old=structuredClone(legacy);
+  assert.equal(rules.stats(legacy).negativeUsed,6);
+  assert.equal(rules.stats(legacy).negativeLeft,0);
+  assert.throws(()=>rules.finalize(legacy),/total de pontos negativos/);
+  assert.throws(()=>rules.changeAttribute(legacy,'CAR',-1),/Limite total/);
+  assert.deepEqual(legacy,old);
+  rules.changeAttribute(legacy,'CON',-1);
+  rules.changeAttribute(legacy,'DES',1);
+  assert.equal(rules.stats(legacy).negativeUsed,5);
+  rules.finalize(legacy);
+  assert.equal(legacy.creation.closed,true);
+  // Espírito e Alienígena usam os mesmos pontos globais.
+  const spirit=create('Espírito');
+  for(let i=0;i<5;i++)rules.changeAttribute(spirit,'EXI',-1);
+  assert.throws(()=>rules.changeAttribute(spirit,'FOR',-1),/Limite total/);
+  const alien=create('Alienígena');
+  for(let i=0;i<5;i++)rules.changeAttribute(alien,'LIN',-1);
+  assert.throws(()=>rules.changeAttribute(alien,'CAR',-1),/Limite total/);
+  console.log('OK — limite agregado de 5 pontos negativos, bônus racial, reposição, origens e fichas legadas.');
+}
