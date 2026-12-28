@@ -160,8 +160,27 @@ async function openCampaign(id,push=true){const request=++routeNumber;clearTimeo
   }
 }
 async function loadCampaignData(){if(!currentCampaign)return;const request=routeNumber;const [c,f]=await Promise.all([sb.from('characters').select('*').eq('campaign_id',currentCampaign.id).eq('is_archived',false).order('updated_at',{ascending:false}),currentRole==='master'?sb.from('folders').select('*').eq('campaign_id',currentCampaign.id).order('sort_order').order('name'):Promise.resolve({data:[],error:null})]);if(request!==routeNumber)return;if(c.error)throw c.error;if(f.error)throw f.error;for(const row of c.data||[])QuimeraSystems.resolve(currentCampaign,row);chars=c.data||[];folders=f.data||[]}
-function subscribeCampaign(){if(channel)sb.removeChannel(channel);channel=sb.channel('campaign-'+currentCampaign.id).on('postgres_changes',{event:'*',schema:'public',table:'characters',filter:`campaign_id=eq.${currentCampaign.id}`},scheduleRefresh).on('postgres_changes',{event:'*',schema:'public',table:'folders',filter:`campaign_id=eq.${currentCampaign.id}`},scheduleRefresh).subscribe()}
-function scheduleRefresh(){const request=routeNumber;clearTimeout(refreshTimer);refreshTimer=setTimeout(async()=>{try{await loadCampaignData();if(request===routeNumber)renderCampaignBody()}catch(e){toast(e.message)}},150)}
+function subscribeCampaign(){
+  if(channel)sb.removeChannel(channel);
+  const id=currentCampaign.id,request=routeNumber,novo=currentCampaign.system_version==='novo';
+  const valid=()=>request===routeNumber&&currentCampaign?.id===id;
+  const onEvent=()=>{if(valid())scheduleRefresh()};
+  channel=sb.channel('campaign-'+id).on('postgres_changes',{event:'*',schema:'public',table:'characters',filter:`campaign_id=eq.${id}`},onEvent).on('postgres_changes',{event:'*',schema:'public',table:'folders',filter:`campaign_id=eq.${id}`},onEvent).subscribe(status=>{
+    if(novo&&valid()&&status==='SUBSCRIBED')scheduleRefresh();
+  })
+}
+function refreshNovoCampaign(){if(currentCampaign?.system_version==='novo'&&!document.hidden)scheduleRefresh()}
+window.addEventListener('online',refreshNovoCampaign);
+window.addEventListener('focus',refreshNovoCampaign);
+document.addEventListener('visibilitychange',refreshNovoCampaign);
+setInterval(refreshNovoCampaign,45000);
+function scheduleRefresh(){const request=routeNumber;clearTimeout(refreshTimer);refreshTimer=setTimeout(async()=>{
+  try{
+    const novo=currentCampaign?.system_version==='novo',before=novo?JSON.stringify([chars,folders]):null;
+    await loadCampaignData();
+    if(request===routeNumber&&(!novo||before!==JSON.stringify([chars,folders])))renderCampaignBody()
+  }catch(e){toast(e.message)}
+},150)}
 function summary(ch){const s=ch.sheet||{},a=s.attrs||{},L=Number(s.char?.level??ch.level??1),m={pv:Math.max(0,(Number(a.CON)||0)*3+L),ps:Math.max(0,(Number(a.ESP)||0)+(Number(a.INT)||0)+L),pd:Math.max(0,(Number(a.CON)||0)+(Number(a.ESP)||0)+L)};const r=s.resources||{};return{level:L,pv:r.pv??m.pv,pvMax:m.pv,ps:r.ps??m.ps,psMax:m.ps,pd:r.pd??m.pd,pdMax:m.pd,def:(Number(a.DES)||0)+(Number(a.PER)||0)+(Number(a.CON)||0)+(Number(s.char?.armor)||0)}}
 function renderCampaign(){const master=currentRole==='master';$('#content').innerHTML=`<section class="panel"><div class="panel-head"><div><div class="meta"><span class="badge">${master?'Mestre':'Jogador'}</span>${systemBadge(currentCampaign)}${master?'<span class="badge live">tempo real</span>':''}</div><h2 style="margin-top:7px">${esc(currentCampaign.name)}</h2><div class="muted">${esc(currentCampaign.description||'')}</div></div>${master?`<div style="text-align:right"><div class="muted">Código de convite</div><div class="invite">${esc(currentCampaign.invite_code)}</div><button id="copyInvite" class="btn small">Copiar código</button></div>`:''}</div><div class="tabs" id="campaignTabs">${master?'<button class="tab" data-tab="session">Sessão</button><button class="tab" data-tab="players">Jogadores</button><button class="tab" data-tab="npcs">NPCs</button><button class="tab" data-tab="monsters">Monstros</button>':'<button class="tab" data-tab="players">Meus personagens</button>'}</div><div id="campaignBody"></div></section>`;if(master)$('#copyInvite').onclick=async()=>{await navigator.clipboard.writeText(currentCampaign.invite_code);toast('Código copiado.')};document.querySelectorAll('#campaignTabs .tab').forEach(t=>t.onclick=()=>{activeTab=t.dataset.tab;renderCampaignBody()});renderCampaignBody()}
 function renderCampaignBody(){if(!currentCampaign)return;document.querySelectorAll('#campaignTabs .tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===activeTab));if(activeTab==='session')renderSession();else if(activeTab==='players')renderPlayers();else if(activeTab==='npcs')renderLibrary('npc');else renderLibrary('monster')}

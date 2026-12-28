@@ -57,3 +57,31 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f tests/database/seed.sql
           psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261227000100_campaign_system.sql
           psql -v ON_ERROR_STOP=1 -f tests/database/check.sql
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.56.0
+      - run: python -m playwright install --with-deps chromium
+      - run: QUIMERA_DEMO=1 npm run build
+      - run: python tests/preview_browser.py
+  supabase-local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v3
+        with:
+          version: '2.98.2'
+      - name: Auth, REST e Realtime no Supabase descartável
+        run: bash tests/integration/start-local.sh

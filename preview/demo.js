@@ -4,7 +4,7 @@
   const storage='quimera-preview-fixture-v1',roleKey=storage+':role';
   const master='demo-mestre',player='demo-jogador';
   let memory,role='master',channels=new Set();
-  try{role=localStorage.getItem(roleKey)==='player'?'player':'master'}catch{}
+  try{role=sessionStorage.getItem(roleKey)==='player'?'player':'master'}catch{}
   const uid=role==='master'?master:player;
   const copy=x=>structuredClone(x);
   function fixture(){
@@ -46,12 +46,36 @@
       setTimeout(()=>listener.cb({eventType:event,new:copy(row||{}),old:copy(old||{})}),0);
     }
   }
+  // localStorage is shared by tabs, while simulated roles are per tab.
+  // The storage event mirrors only visible row changes into each tab.
+  window.addEventListener('storage',event=>{
+    if(event.key!==storage)return;
+    try{
+      const old=event.oldValue?JSON.parse(event.oldValue):null;
+      const next=event.newValue?JSON.parse(event.newValue):null;
+      if(!old||!next)return;
+      memory=copy(next);
+      for(const table of ['campaigns','characters','folders','campaign_members']){
+        const key=r=>r.id||r.campaign_id+':'+r.user_id;
+        const before=new Map(old[table].map(r=>[key(r),r]));
+        const after=new Map(next[table].map(r=>[key(r),r]));
+        for(const [k,row] of after){
+          const prev=before.get(k);
+          if(!visible(table,row,next))continue;
+          if(!prev)notify(table,'INSERT',row);
+          else if(JSON.stringify(prev)!==JSON.stringify(row))notify(table,'UPDATE',row,prev);
+        }
+        for(const [k,row] of before)
+          if(!after.has(k)&&visible(table,row,old))notify(table,'DELETE',null,row);
+      }
+    }catch{/* An invalid or cleared demo is ignored until the page is re-opened. */}
+  });
   const session={access_token:'demo-only',user:{id:uid,user_metadata:{display_name:role==='master'?'Mestre teste':'Jogador teste'}}};
   const ok=data=>({data,error:null}),err=message=>({data:null,error:{message}});
   const client={
     auth:{getSession:async()=>ok({session}),onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}}},
       signOut:async()=>{location.href='/';return ok(null)}},
-    channel(){return {handlers:[],on(_type,filter,cb){this.handlers.push({filter,cb});return this},subscribe(){channels.add(this);return this}}},
+    channel(){return {handlers:[],on(_type,filter,cb){this.handlers.push({filter,cb});return this},subscribe(callback){channels.add(this);setTimeout(()=>callback?.('SUBSCRIBED'),0);return this}}},
     removeChannel(ch){channels.delete(ch)},
     async rpc(name,args){
       const data=get();
@@ -125,12 +149,13 @@
     if(location.pathname==='/ficha'||location.pathname==='/sheet.html')return;
     const bar=document.createElement('div');bar.className='demo-tools';
     const switcher=document.createElement('button');switcher.textContent=role==='master'?'Ver como jogador':'Ver como mestre';
-    switcher.onclick=()=>{localStorage.setItem(roleKey,role==='master'?'player':'master');location.href='/'};
+    switcher.onclick=()=>{sessionStorage.setItem(roleKey,role==='master'?'player':'master');location.href='/'};
+    const hint=document.createElement('small');hint.textContent='Abra duas abas para simular mestre e jogador.';hint.style.cssText='flex-basis:100%;text-align:center;color:#ece1fa;margin:0';
     const reset=document.createElement('button');reset.textContent='Reiniciar dados fictícios';
     reset.onclick=()=>{if(confirm('Reiniciar apenas a demonstração deste navegador?')){for(let i=localStorage.length-1;i>=0;i--){
       const k=localStorage.key(i);
       if(k===storage||k?.startsWith('quimera:demo-')||k?.startsWith('quimera:turns:v1:demo-')||k?.startsWith('quimera:secret:v1:demo-'))localStorage.removeItem(k);
     }location.href='/'}};
-    bar.append(switcher,reset);document.body.prepend(bar);
+    bar.append(switcher,reset,hint);document.body.prepend(bar);
   });
 })();

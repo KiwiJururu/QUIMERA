@@ -67,3 +67,23 @@ input[type=checkbox]{width:20px;height:20px;margin:0;vertical-align:middle;accen
 #itemCost,#bagNotice{margin:8px 0}
 #items p{white-space:pre-line}
 #itemForm label{font-size:14px}
+
+/* Synchronization and small screens — only Novo Quimera */
+.connection{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 8px}
+.connection button{min-height:44px;flex-shrink:0;font-size:12px}
+.connection small{min-width:0}
+#recovery{display:flex;flex-wrap:wrap;gap:8px;padding:8px 0 12px}
+#recovery[hidden],#draft[hidden]{display:none}
+#recovery button{flex:1}
+header a{min-width:0}
+main,main section,.pair>*{min-width:0}
+button{white-space:normal}
+@media(max-width:360px){
+  nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+  nav button,nav button:nth-child(n+5){grid-column:span 1;font-size:11px}
+  .pair{grid-template-columns:1fr;gap:2px}
+  .stats{flex-wrap:wrap}
+  .stats span{min-width:65px}
+  #identity{padding:14px}
+  h1{font-size:1.55rem}
+}

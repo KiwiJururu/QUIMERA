@@ -8,7 +8,7 @@ function openNovoSheet({character,campaign},client) {
   const esc = v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   let record = character;
   let sheet = structuredClone(record.sheet);
-  let tab='Resumo', dirty=false, busy=false, conflict=false, timeout, revision=0, pending;
+  let tab='Resumo', dirty=false, busy=false, conflict=false, timeout, revision=0, pending, checking=false, live=false;
   let lastRoll = '';
   const labels={pv:'Vida',ps:'Sanidade',pd:'Desgaste'};
   const formula={pv:'6 + 2 × corpo + 2 × NP',ps:'6 + energia + INT + NP',pd:'6 + corpo + energia + NP'};
@@ -23,11 +23,13 @@ function openNovoSheet({character,campaign},client) {
     <div class="wrap">
       <header><a href="${esc(back)}">‹ ${esc(campaign.name)}</a>
         <button id="sync" aria-live="polite">Salvo</button></header>
+      <div class="connection"><small id="connection" role="status">Conectando sincronização…</small><button id="refresh" type="button">Verificar agora</button></div>
       <section id="identity"></section><div id="message" role="status"></div>
+      <div id="recovery" hidden><button id="draft" type="button">Baixar rascunho</button><button id="reload" type="button">Reabrir ficha salva</button></div>
       <nav aria-label="Ficha">${['Resumo','Testes','Atributos','Vantagens','Poderes','Inventário','Laços','Notas'].map(label=>
         `<button data-tab="${label}">${label}</button>`).join('')}</nav>
       <main></main>
-      <footer>Novo Quimera · prévia de criação e recursos</footer>
+      <footer>Novo Quimera</footer>
     </div>`;
   const status=(msg,failed=false)=>{
     $('#sync').textContent=msg;
@@ -35,6 +37,8 @@ function openNovoSheet({character,campaign},client) {
   };
   function error(message) {
     $('#message').textContent = message;
+    $('#recovery').hidden=false;
+    $('#draft').hidden=!dirty;
     status(conflict?'Conflito':'Tentar salvar',true);
   }
   async function save(){
@@ -53,12 +57,13 @@ function openNovoSheet({character,campaign},client) {
       if(err) throw err;
       if(!data){
         conflict=true;
-        throw Error('Outra edição foi detectada. Seu rascunho foi mantido nesta tela. Copie suas mudanças antes de recarregar.');
+        throw Error('Outra edição foi detectada, ou o acesso à ficha mudou. Seu rascunho está nesta tela. Baixe-o antes de reabrir a versão salva.');
       }
       record=data;
       dirty=revision!==saving;
       status(dirty?'Pendente':'Salvo ✓');
       $('#message').textContent='';
+      $('#recovery').hidden=true;
     } catch(e){
       error(e.message || 'Não foi possível salvar. Tente novamente.');
     } finally {
@@ -71,16 +76,29 @@ function openNovoSheet({character,campaign},client) {
       if(saving!==revision && !conflict) timeout=setTimeout(save,400);
     }
   }
+  // PostgreSQL preserves microseconds; Date.parse alone drops the final three digits.
+  function version(value){
+    const text=String(value||'');
+    const match=text.match(/\.(\d+)(?:Z|[+-]\d\d(?::?\d\d)?)$/i);
+    const time=Date.parse(text);
+    if(!Number.isFinite(time))return null;
+    return time*1000+Number((match?.[1]||'').padEnd(6,'0').slice(3,6));
+  }
+  function compare(a,b){
+    if(a===b)return 0;
+    const x=version(a),y=version(b);
+    return x===null||y===null?1:Math.sign(x-y);
+  }
   function receive(next){
-    if(!next || next.id!==record.id || next.updated_at===record.updated_at)return;
-    // PostgREST and Realtime can format the same timestamp differently.
-    if(Date.parse(next.updated_at)<Date.parse(record.updated_at))return;
-    if(Date.parse(next.updated_at)===Date.parse(record.updated_at) &&
-       JSON.stringify(next.sheet)===JSON.stringify(record.sheet))return;
-    if(busy){pending=next;return}
+    if(!next || next.id!==record.id || compare(next.updated_at,record.updated_at)<=0)return;
+    if(busy){
+      if(!pending||compare(next.updated_at,pending.updated_at)>0)pending=next;
+      return;
+    }
+    if(conflict)return;
     if(dirty || next.campaign_id!==campaign.id || next.sheet?.quimeraSystem!=='novo'){
       conflict=true;
-      error('A ficha mudou em outro dispositivo. Edição pausada. Copie o rascunho antes de recarregar.');
+      error('A ficha mudou em outro dispositivo. O salvamento foi pausado. Baixe o rascunho antes de reabrir a ficha salva.');
       return;
     }
     record=next;
@@ -88,6 +106,51 @@ function openNovoSheet({character,campaign},client) {
     render();
     status('Atualizado');
   }
+  const connection=msg=>{$('#connection').textContent=msg};
+  async function refresh(){
+    if(checking||busy||conflict)return;
+    checking=true;
+    $('#refresh').disabled=true;
+    try{
+      const {data,error:err}=await withTimeout(client.from('characters').select('*')
+        .eq('id',record.id).eq('campaign_id',campaign.id).maybeSingle(),8000,'Tempo de consulta esgotado.');
+      if(err)throw err;
+      if(!data||data.is_archived){
+        conflict=true;
+        error('Esta ficha não está mais disponível. Seus dados nesta tela não serão enviados.');
+        return;
+      }
+      receive(data);
+      connection(live?'Sincronização em tempo real':'Consulta atualizada · modo de consulta');
+    }catch{
+      connection('Sem conexão com a ficha · tente verificar novamente');
+    }finally{
+      checking=false;
+      $('#refresh').disabled=false;
+    }
+  }
+  $('#refresh').onclick=refresh;
+  $('#draft').onclick=()=>{
+    if(!dirty)return;
+    const file=new Blob([JSON.stringify({format:'quimera-novo-rascunho',campaign_id:campaign.id,character_id:record.id,
+      base_updated_at:record.updated_at,sheet},null,2)],{type:'application/json'});
+    const a=document.createElement('a'),url=URL.createObjectURL(file);
+    a.href=url;a.download='quimera-rascunho-'+record.id+'.json';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+  $('#reload').onclick=()=>{
+    if(busy)return;
+    if(dirty&&!confirm('Reabrir a ficha salva e descartar as alterações desta tela? Baixe o rascunho primeiro se precisar.'))return;
+    dirty=false;
+    clearTimeout(timeout);
+    location.reload();
+  };
+  window.addEventListener('online',()=>{refresh()});
+  window.addEventListener('offline',()=>{live=false;connection('Sem conexão · alterações ficam nesta tela')});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+  window.addEventListener('focus',refresh);
+  // The periodic read covers missed Realtime events, including after a reconnect.
+  setInterval(()=>{if(!document.hidden)refresh()},45000);
   function changed(redraw=true){
     revision++;
     dirty=true;
@@ -633,8 +696,11 @@ function openNovoSheet({character,campaign},client) {
     if(tab==='Laços')bindBonds();
     if(tab==='Resumo'){bindOverview();combat.bind()}
     if(tab==='Notas'){
-      $('#notes').oninput=e=>{c.notes=e.target.value;changed(false)};
+      $('#notes').readOnly=conflict;
+      $('#name').readOnly=conflict;
+      $('#notes').oninput=e=>{if(conflict)return;c.notes=e.target.value;changed(false)};
       $('#name').oninput=e=>{
+        if(conflict)return;
         const name=e.target.value.trim();
         e.target.setCustomValidity(name?'':'Digite o nome.');
         if(name){c.name=name;$('#identity h1').textContent=name;changed(false)}
@@ -696,5 +762,9 @@ function openNovoSheet({character,campaign},client) {
   render();
   client.channel('novo-'+record.id).on('postgres_changes',
     {event:'UPDATE',schema:'public',table:'characters',filter:'id=eq.'+record.id},
-    event=>receive(event.new)).subscribe();
+    event=>receive(event.new)).subscribe(state=>{
+      live=state==='SUBSCRIBED';
+      connection(live?'Sincronização em tempo real':'Conexão em recuperação · consulta periódica');
+      if(live)refresh();
+    });
 }
