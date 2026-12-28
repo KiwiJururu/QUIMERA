@@ -12,6 +12,25 @@ begin
   then raise exception 'Migration backfilled legacy campaign'; end if;
   if has_function_privilege('anon','public.create_novo_campaign(text,text)','EXECUTE')
   then raise exception 'Anonymous user can create Novo campaign'; end if;
+  if not exists(select 1 from quimera_release_backup_20261227.verification
+    where campaigns=1 and characters=1 and campaign_members=2 and folders=0)
+  then raise exception 'Recovery snapshot counts are wrong'; end if;
+  if exists(select to_jsonb(c) from fixture.before_character c
+    except select to_jsonb(b) from quimera_release_backup_20261227.characters b)
+  then raise exception 'Recovery snapshot did not preserve character'; end if;
+  if exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace
+    where n.nspname='quimera_release_backup_20261227' and c.relkind='r' and not c.relrowsecurity)
+  then raise exception 'Recovery snapshot RLS not active'; end if;
+  if has_schema_privilege('anon','quimera_release_backup_20261227','USAGE')
+     or has_schema_privilege('authenticated','quimera_release_backup_20261227','USAGE')
+     or has_table_privilege('anon','quimera_release_backup_20261227.characters','SELECT')
+     or has_table_privilege('authenticated','quimera_release_backup_20261227.characters','SELECT')
+  then raise exception 'Recovery snapshot exposed to app user'; end if;
+  if exists(select 1 from pg_roles where rolname='service_role') then
+    if has_schema_privilege('service_role','quimera_release_backup_20261227','USAGE')
+       or has_table_privilege('service_role','quimera_release_backup_20261227.characters','SELECT')
+    then raise exception 'Recovery snapshot exposed to API service role'; end if;
+  end if;
 end $$;
 
 set local role authenticated;

@@ -47,22 +47,33 @@ A criação de conta usa a Edge Function `friend-signup`, que cria internamente 
 
 O workflow em `.github/workflows/ci.yml` executa `npm run build`. O build falha se alguma feature crítica desaparecer, algum runtime final não compilar ou regras matemáticas essenciais regressarem.
 
-## Novo Quimera · prévia
+## Novo Quimera · release v34
 
-A escolha do sistema fica na campanha. Campanhas sem versão continuam
-clássicas. A prévia inclui criação com origem e porte, recursos, atributos,
-teste puro, evolução básica e notas. As demais regras ainda estão em desenvolvimento.
-Não há conversão entre versões. Não use a prévia em campanhas reais.
+Ao criar uma campanha, escolha **Quimera Clássico** (padrão) ou **Novo Quimera**.
+Campanhas existentes permanecem clássicas; não existe conversão de sistema.
+O Novo tem ficha própria, origem/porte, atributos, recursos, perícias,
+vantagens, poderes e Chi, equipamentos, combate, progressão, Laços e painel
+do mestre. A iniciativa e as rolagens secretas do Novo são privadas, locais
+à conta e ao navegador do mestre. Regras dependentes do contexto da mesa
+continuam com decisão manual.
 
-O build da interface não modifica o banco. Antes de experimentar em um
-ambiente de homologação, confira as migrações anteriores e aplique nele
-a migração 20261227000100_campaign_system.sql. Ela cria a coluna opcional,
-a função create_novo_campaign e as verificações de compatibilidade.
-Sem essa função o botão de criação da nova versão informa a indisponibilidade.
-O fluxo clássico continua usando create_campaign.
+As prévias Vercel (inclusive a branch novo-quimera) são demonstrações isoladas
+com dados fictícios locais. Apenas o build de produção conversa com o banco
+real. Em caso de conflito de edição no Novo, baixe o rascunho antes de reabrir.
 
-- npm run build executa os testes clássicos e os de regras e versões.
-- python tests/browser.py usa Playwright e Chromium depois do build.
-  Os dados são fictícios e as chamadas de rede são interceptadas.
-- Antes de publicar, valide a migração, os papéis de mestre e jogador e
-  a sincronização entre duas sessões em um Supabase de teste isolado.
+### Atualização do banco
+
+Para um banco JÁ EXISTENTE, após revisar seu esquema e validar em ambiente
+isolado, aplicar APENAS `20261227000100_campaign_system.sql` — não repetir as
+migrações antigas. A migração é transacional: guarda cópia de recuperação
+privada dentro do mesmo banco, verifica igualdade integral dos registros
+anteriores e adiciona uma coluna opcional, RPC e triggers. Não converte nem
+atualiza nenhuma ficha antiga. Se a campanha não tem versão, continua clássica.
+A cópia não é um backup externo e não deve ser exposta pela API.
+
+- `npm run build` executa os testes clássicos e Novo.
+- `QUIMERA_DEMO=1 npm run build` gera a prévia fictícia.
+- `python tests/preview_browser.py` testa duas abas, rascunhos e larguras.
+- `tests/database` verifica migração, recuperação e permissões.
+- `tests/integration/start-local.sh` é exclusivo do GitHub Actions, com
+  Supabase local descartável, Auth, REST, Realtime e concorrência.

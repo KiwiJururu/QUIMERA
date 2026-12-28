@@ -14,7 +14,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm run build
+      - name: Build de produção e validação de ambiente
+        run: |
+          npm run build
+          test ! -f dist/preview/demo.js
+          grep -q 'zdhztatcmxxpehbqhvat.supabase.co' dist/index.html
+          if grep -q '/preview/demo.js' dist/index.html dist/sheet.html; then
+            echo 'Build de produção contém simulador'; exit 1
+          fi
       - name: Build seguro da prévia
         run: |
           QUIMERA_DEMO=1 npm run build
