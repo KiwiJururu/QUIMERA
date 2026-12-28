@@ -21,7 +21,8 @@ const stages=[
   ['Perícias nível 0','skill-zero-fix.js'],
   ['Versões de campanha','campaign-fix.js'],
   ['Testes de regressão','selftest.js'],
-  ['Novo Quimera','tests/systems.js']
+  ['Novo Quimera','tests/systems.js'],
+  ['Modo demonstração em prévias','preview/build.js']
 ];
 
 console.log(`\n=== Quimera release v${release} ===`);

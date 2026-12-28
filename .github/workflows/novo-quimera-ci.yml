@@ -15,6 +15,15 @@ jobs:
         with:
           node-version: 22
       - run: npm run build
+      - name: Build seguro da prévia
+        run: |
+          QUIMERA_DEMO=1 npm run build
+          test -f dist/preview/demo.js
+          grep -q '/preview/demo.js' dist/index.html
+          grep -q '/preview/demo.js' dist/sheet.html
+          if grep -R -q 'zdhztatcmxxpehbqhvat.supabase.co' dist; then
+            echo 'Prévia contém endereço de produção'; exit 1
+          fi
   postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 8
