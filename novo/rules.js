@@ -335,11 +335,61 @@ const QuimeraSystems = (() => {
   }
   function advance(s){
     const d=stats(s);
-    if(d.level>=20||s.char.pa<d.paLimit)throw Error('NP máximo ou PA insuficientes.');
-    s.char.pa-=d.paLimit;
-    s.char.level++;
+    if(!Number.isSafeInteger(d.level)||d.level<1||d.level>=20||
+       !Number.isSafeInteger(s.char.pa)||s.char.pa<d.paLimit)
+      throw Error('NP máximo ou PA insuficientes.');
+    if(s.npAdvances!=null&&!Array.isArray(s.npAdvances))throw Error('Histórico de NP inválido.');
+    const receipt={from:d.level,to:d.level+1,paid:d.paLimit};
+    s.char.pa-=receipt.paid;
+    s.char.level=receipt.to;
+    s.npAdvances=[...(s.npAdvances||[]),receipt];
   }
-  return {effectDetails,reflexes,resourceDetails,creationBudget,adjustCreationPA,paymentPool,paymentOptions,creationAccounting,changeAttribute,finalize,advance,startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
+  // Prévia pura. Fichas legadas não recebem recibos retroativos.
+  function rollbackQuote(s){
+    const d=stats(s),target=d.level-1;
+    const q={target,refund:0,recorded:false,resources:[],blocked:''};
+    if(!Number.isSafeInteger(d.level)||d.level<=1||d.level>20){
+      q.blocked='NP mínimo ou inválido.';return q;
+    }
+    if(s.npAdvances!=null&&!Array.isArray(s.npAdvances)){
+      q.blocked='Histórico de NP inválido.';return q;
+    }
+    const receipt=s.npAdvances?.at(-1);
+    if(receipt){
+      if(receipt.from!==target||receipt.to!==d.level||receipt.paid!==6+2*target){
+        q.blocked='Histórico de NP inconsistente. Consulte o mestre.';return q;
+      }
+      q.recorded=true;q.refund=receipt.paid;
+    }
+    const next=stats({...s,char:{...s.char,level:target}});
+    q.balance=s.char.pa+q.refund;
+    q.cap=next.paLimit;
+    if(!Number.isSafeInteger(s.char.pa)||s.char.pa<0||q.balance>q.cap)
+      q.blocked='O retorno ultrapassaria o teto de '+q.cap+' PA de jogo. Corrija o saldo antes.';
+    else if(next.left<0||Object.values(next.a).some(n=>n>next.limit))
+      q.blocked='Devolva os pontos de atributo excedentes antes de retornar (reabra a criação para correção, se necessário).';
+    else{
+      const powerLimit=np=>2+[4,7,12,17].filter(n=>np>=n).length;
+      if(powerLimit(target)<powerLimit(d.level)&&(s.powers||[]).slice(powerLimit(target)).some(p=>!p.mark?.trim()))
+        q.blocked='O NP anterior exige marca de instabilidade nos poderes excedentes. Corrija antes de retornar.';
+    }
+    for(const [key,max] of Object.entries(next.max)){
+      if(max>0&&s.resources[key]!=null&&s.resources[key]>max)
+        q.resources.push({key,before:s.resources[key],after:max});
+    }
+    return q;
+  }
+  function rollback(s,allowUnrecorded=false){
+    const q=rollbackQuote(s);
+    if(q.blocked)throw Error(q.blocked);
+    if(!q.recorded&&!allowUnrecorded)throw Error('Avanço sem recibo: confirme o retorno sem reembolso.');
+    s.char.level=q.target;
+    s.char.pa=q.balance;
+    if(q.recorded)s.npAdvances.pop();
+    for(const r of q.resources)s.resources[r.key]=r.after;
+    return q;
+  }
+  return {effectDetails,reflexes,resourceDetails,creationBudget,adjustCreationPA,paymentPool,paymentOptions,creationAccounting,changeAttribute,finalize,advance,rollbackQuote,rollback,startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
 })();
 if (typeof module !== 'undefined') module.exports = QuimeraSystems;
 

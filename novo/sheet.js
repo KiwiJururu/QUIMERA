@@ -393,6 +393,8 @@ function openNovoSheet({character,campaign,session},client) {
         ${counter('pa',sheet.char.pa,0,d.paLimit,'PA')}</div>
         <button class="primary" id="advance" ${sheet.char.pa<d.paLimit||d.level>=20?'disabled':''}>
         ${d.level>=20?'Nível máximo':`Subir para NP ${d.level+1} · ${d.paLimit} PA`}</button>
+        ${d.level>1?(()=>{const q=rules.rollbackQuote(sheet);return `<button id="rollbackNP" ${q.blocked?'disabled':''}>↶ Voltar para NP ${q.target} · ${q.recorded?'devolve '+q.refund+' PA':'sem reembolso automático'}</button>
+          ${q.blocked?`<p class="effect">${esc(q.blocked)}</p>`:!q.recorded?'<p>Avanço anterior sem recibo. Confira o saldo com o mestre antes de corrigi-lo manualmente.</p>':''}`;})():''}
       </section>`;
   }
   const T=NovoTests;
@@ -860,6 +862,16 @@ function openNovoSheet({character,campaign,session},client) {
       target?.focus({preventScroll:true});
     }else if(button.id==='advance' && confirm(`Gastar ${d.paLimit} PA e subir para NP ${d.level+1}?`)){
       try{rules.advance(sheet);changed()}catch(e){alert(e.message)}
+    }else if(button.id==='rollbackNP'){
+      try{
+        const q=rules.rollbackQuote(sheet);
+        if(q.blocked)throw Error(q.blocked);
+        const changes=q.resources.map(r=>r.key.toUpperCase()+': '+r.before+' → '+r.after).join(' · ');
+        const reason=q.recorded?`Devolver ${q.refund} PA de jogo (novo saldo ${q.balance}/${q.cap}).`:
+          'Sem recibo de avanço: nenhum PA será devolvido automaticamente. Confira o saldo com o mestre.';
+        if(!confirm(`Voltar para NP ${q.target}? ${reason}${changes?' Recursos limitados ao novo máximo: '+changes+'.':''}`))return;
+        rules.rollback(sheet,!q.recorded);changed();
+      }catch(e){alert(e.message)}
     }
   });
   render();

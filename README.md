@@ -122,3 +122,13 @@ Dados físicos são o padrão; a preferência local por rolagens digitais não a
 - O saldo restante continua editável na criação; o Resumo informa os custos
   registrados nos recibos, sem recalcular saldos de fichas antigas.
 - Não altera a criação do Clássico, SQL nem fichas existentes automaticamente.
+
+### Retorno de NP (Novo Quimera)
+
+- Em Atributos > Aprendizado, o botão Voltar para NP desfaz um avanço por vez.
+  Os novos avanços mantêm recibos de PA de jogo e devolvem exatamente o gasto
+  confirmado, sem alterar PA de criação. Não retorna abaixo de NP 1.
+- Sem recibo anterior, a correção de NP exige confirmação e não devolve
+  PA presumidos. O jogador pode corrigir os PA de jogo conforme a mesa.
+- Bloqueia retorno se exceder o teto de PA, atributos ou a capacidade de
+  poderes sem marca. A confirmação indica recursos limitados ao novo máximo.

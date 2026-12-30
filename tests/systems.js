@@ -755,3 +755,83 @@ console.log('OK — cliente clássico em cache não pode mesclar campos clássic
   assert.deepEqual(s,beforeRead);
   console.log('OK — PA de criação automático por fase, custos, recibos, reembolsos, progressão e leitura sem alterações.');
 }
+
+// Retrocesso de NP somente após confirmação e sem misturar as reservas.
+{
+  const s=create();
+  s.attrs.DES=2;
+  rules.finalize(s);
+  s.char.pa=8;
+  const before=structuredClone(s);
+  rules.advance(s);
+  assert.deepEqual(s.npAdvances,[{from:1,to:2,paid:8}]);
+  const advanced=structuredClone(s);
+  const q=rules.rollbackQuote(s);
+  assert.equal(q.target,1);
+  assert.equal(q.refund,8);
+  assert.equal(q.recorded,true);
+  assert.equal(q.blocked,'');
+  assert.deepEqual(s,advanced); // prévia não grava
+  s.char.pa=1;
+  let snapshot=structuredClone(s);
+  assert.throws(()=>rules.rollback(s),/teto/);
+  assert.deepEqual(s,snapshot);
+  s.char.pa=0;
+  rules.changeAttribute(s,'DES',1);
+  snapshot=structuredClone(s);
+  assert.throws(()=>rules.rollback(s),/atributo/);
+  assert.deepEqual(s,snapshot);
+  s.creation.closed=false;
+  rules.changeAttribute(s,'DES',-1);
+  // Reembolso sobrevive à persistência JSON e nunca afeta criação.
+  const reloaded=JSON.parse(JSON.stringify(s));
+  rules.rollback(reloaded);
+  rules.finalize(reloaded);
+  assert.equal(reloaded.char.level,1);
+  assert.equal(reloaded.char.pa,8);
+  assert.deepEqual(reloaded.creation,before.creation);
+  assert.deepEqual(reloaded.attrs,before.attrs);
+  assert.deepEqual(reloaded.npAdvances,[]);
+  snapshot=structuredClone(reloaded);
+  assert.throws(()=>rules.rollback(reloaded),/mínimo/);
+  assert.deepEqual(reloaded,snapshot);
+
+  // Vários avanços, exatamente um recibo removido por retorno.
+  rules.advance(reloaded);
+  reloaded.char.pa=10;
+  rules.advance(reloaded);
+  assert.equal(reloaded.npAdvances.length,2);
+  rules.rollback(reloaded);
+  assert.equal(reloaded.char.level,2);
+  assert.equal(reloaded.char.pa,10);
+  assert.equal(reloaded.npAdvances.length,1);
+  assert.throws(()=>rules.rollback(reloaded),/teto/);
+
+  // Personagens legados/gerados não ganham PA presumido.
+  const old=create();
+  old.char.level=4;old.char.pa=3;
+  old.resources.pv=14;
+  old.resources.ps=10;
+  old.powers=[{mark:''},{mark:''},{mark:''}];
+  snapshot=structuredClone(old);
+  assert.throws(()=>rules.rollback(old,true),/instabilidade/);
+  assert.deepEqual(old,snapshot);
+  old.powers[2].mark='Marca confirmada';
+  snapshot=structuredClone(old);
+  const legacy=rules.rollbackQuote(old);
+  assert.equal(legacy.recorded,false);
+  assert.equal(legacy.refund,0);
+  assert.deepEqual(old,snapshot);
+  assert.throws(()=>rules.rollback(old),/sem recibo/);
+  assert.deepEqual(old,snapshot);
+  assert.deepEqual(legacy.resources,[{key:'pv',before:14,after:12},{key:'ps',before:10,after:9}]);
+  rules.rollback(old,true);
+  assert.equal(old.char.level,3);
+  assert.equal(old.char.pa,3);
+  assert.equal(old.resources.pv,12);
+  assert.equal(old.resources.ps,9);
+  assert.deepEqual(old.creation,snapshot.creation);
+  assert.equal(Object.hasOwn(old,'npAdvances'),false);
+  assert.equal(rules.resolve(current,{...char,campaign_id:'current',sheet:reloaded}),'novo');
+  console.log('OK — retrocesso NP, recibos persistidos, reembolso exato, limites, legado e ausência de efeitos colaterais.');
+}

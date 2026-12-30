@@ -289,6 +289,22 @@ with sync_playwright() as pw:
     player.locator("#learn").click()
     expect(player.locator("#sync")).to_have_text("Salvo ✓")
     assert new_sheet()["creation"]["extra"]==9
+    # Avanço acidental: confirme o gasto, recarregue e desfaça com o recibo salvo.
+    player.get_by_role("button",name="Atributos",exact=True).click()
+    for _ in range(8):
+        player.locator('[data-key=pa][data-delta="1"]').click()
+    player.locator("#advance").click()
+    expect(player.locator("#sync")).to_have_text("Salvo ✓")
+    assert new_sheet()["char"]["level"]==2 and new_sheet()["char"]["pa"]==0
+    player.reload()
+    player.get_by_role("button",name="Atributos",exact=True).click()
+    expect(player.locator("#rollbackNP")).to_contain_text("devolve 8 PA")
+    player.locator("#rollbackNP").click()
+    expect(player.locator("#sync")).to_have_text("Salvo ✓")
+    assert new_sheet()["char"]["level"]==1 and new_sheet()["char"]["pa"]==8
+    assert new_sheet()["creation"]["extra"]==9
+    assert new_sheet()["npAdvances"]==[]
+    assert player.locator("#rollbackNP").count()==0
     assert all(next(c for c in fixture(player)["characters"] if c["id"]==old["id"])==old for old in saved_before["characters"])
     visit(master,"/?campaign=demo-novo")
     master.locator("[data-secret]").first.click()

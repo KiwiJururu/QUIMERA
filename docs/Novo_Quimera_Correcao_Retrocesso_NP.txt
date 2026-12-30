@@ -1,0 +1,30 @@
+PLANO ANTES DA EDIÇÃO — 30/12/2026
+Base: d56864887d1c9e2af72cc67c8f6512be80f1e455 (novo-quimera).
+Solicitação: permitir voltar um nível em caso de clique acidental.
+
+1. Incluir botão de retorno de NP em Atributos > Aprendizado (PA),
+   com prévia e confirmação explícita. NP mínimo 1, um nível por vez.
+2. Registrar recibo dos novos avanços do Novo Quimera: NP anterior,
+   NP novo, gasto real de PA de jogo (6 + 2 × NP anterior).
+   Desfazer o último avanço devolve exatamente o valor registrado, sem
+   alterar PA de criação. Consumir o recibo para impedir reembolso duplicado.
+3. Para NP já existente, sem recibo válido, permitir retorno consciente sem
+   reembolso automático: não presumir compra em fichas geradas ou antigas.
+   O saldo de jogo pode ser corrigido manualmente conforme a mesa.
+4. Não descartar PA, atributos, vantagens ou poderes. Bloquear se o limite
+   anterior de PA, distribuição de atributos ou patamar de poderes for violado.
+   Se PV/PS/PD explícitos excederem o novo máximo, antecipar sua limitação
+   na confirmação. Não reabrir criação automaticamente nem alterar dinheiro.
+5. Testar ida/volta, reembolso exato, tentativas inválidas sem escrita,
+   histórico legado, limites e compatibilidade com correção de PA de criação.
+6. Publicar exclusivamente na branch novo-quimera. Nada de migração real,
+   alteração direta no banco ou modificação na main / sistema Clássico.
+
+RESULTADOS
+- Build de produção e build da prévia isolada aprovados.
+- Testes automáticos: reembolso exato, registro em JSON, retorno sequencial,
+  teto de PA, NP mínimo, atributos, poderes, recursos, legado e separação
+  da criação aprovados. Regressões anteriores mantidas.
+- Cenário de interface incluído na suíte Chromium (avanço, recarga, retorno).
+  Sintaxe do teste Python validada; Chromium local indisponível.
+- Dados reais não foram consultados nem modificados.
