@@ -132,3 +132,14 @@ Dados físicos são o padrão; a preferência local por rolagens digitais não a
   PA presumidos. O jogador pode corrigir os PA de jogo conforme a mesa.
 - Bloqueia retorno se exceder o teto de PA, atributos ou a capacidade de
   poderes sem marca. A confirmação indica recursos limitados ao novo máximo.
+
+### Controle de NP de NPCs e monstros (Novo Quimera)
+
+- O mestre tem botões de NP no Resumo e em Atributos, inclusive no NP 1.
+  NPCs e monstros não precisam adquirir níveis com PA: o ajuste direto
+  é confirmado, preserva os dados, e só altera o NP e os máximos calculados.
+- Reduções que deixem atributos, PA ou poderes acima de limites de
+  referência apresentam avisos sem apagar os valores já registrados.
+  Gastos de perícias podem consumir um saldo de PA acima do teto;
+  reembolsos continuam sujeitos ao teto.
+- Personagens de jogador mantêm o avanço por PA e o retrocesso com recibo.

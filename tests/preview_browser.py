@@ -42,7 +42,25 @@ with sync_playwright() as pw:
     # The other tab keeps its own simulated role even after a reload.
     master.reload()
     expect(master.locator(".turns")).to_be_visible()
+    # NPC no NP 1: o controle aparece mesmo quando não é possível descer.
+    visit(master,"/ficha?id=demo-guardiao")
+    expect(master.locator("#npcLevelEditor")).to_be_visible()
+    expect(master.get_by_role("button",name="Reduzir NP",exact=True)).to_be_disabled()
+    npc_before=master.evaluate('JSON.parse(localStorage.getItem("quimera-preview-fixture-v1")).characters.find(c=>c.id==="demo-guardiao").sheet')
+    master.get_by_role("button",name="Aumentar NP",exact=True).click()
+    expect(master.locator("#sync")).to_have_text("Salvo ✓")
+    expect(master.locator("#identity")).to_contain_text("NP 2")
+    master.reload()
+    master.get_by_role("button",name="Atributos",exact=True).click()
+    expect(master.locator("#npcLevelEditor")).to_be_visible()
+    assert master.locator("#advance,#rollbackNP").count()==0
+    expect(master.get_by_role("button",name="Reduzir NP",exact=True)).to_be_enabled()
+    master.get_by_role("button",name="Reduzir NP",exact=True).click()
+    expect(master.locator("#sync")).to_have_text("Salvo ✓")
+    npc_after=master.evaluate('JSON.parse(localStorage.getItem("quimera-preview-fixture-v1")).characters.find(c=>c.id==="demo-guardiao")')
+    assert npc_after["level"]==1 and npc_after["sheet"]==npc_before
     visit(player,"/ficha?id=demo-lia")
+    assert player.locator("#npcLevelEditor").count()==0
     visit(master,"/ficha?id=demo-lia")
     expect(player.get_by_role("button",name="Reduzir Vida")).to_be_enabled()
     expect(master.get_by_role("button",name="Reduzir Vida")).to_be_enabled()

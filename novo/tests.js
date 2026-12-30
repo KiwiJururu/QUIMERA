@@ -44,7 +44,7 @@ const NovoTests = (() => {
     if(price!==cost(refund?n-1:n)||!price)throw Error('Treinamento inválido.');
     const total=balance(s,pool)+(refund?price:-price);
     if(!Number.isSafeInteger(total)||total<0)throw Error('PA insuficiente ou saldo inválido nessa reserva.');
-    if(pool==='live'&&total>6+2*s.char.level)throw Error('Use PA antes de receber o reembolso para não ultrapassar o teto.');
+    if(refund&&pool==='live'&&total>6+2*s.char.level)throw Error('Use PA antes de receber o reembolso para não ultrapassar o teto.');
     if(!s.skills)s.skills={};
     if(!s.skills[skill.name])s.skills[skill.name]=[];
     if(refund)s.skills[skill.name].pop();

@@ -1,0 +1,35 @@
+PLANO ANTES DA EDIÇÃO — 30/12/2026
+Base: 9a47f5ccbe0dc1ef33ad3023e548d4e434a1cc5b (novo-quimera).
+Relato: opção de retornar NP não aparece/funciona na ficha de NPC.
+
+1. NPCs e monstros já têm NP escolhido no gerador, sem comprar níveis.
+   Acrescentar controle direto de NP (1–20), com botões de diminuir e
+   aumentar, sempre visível no Resumo e em Atributos, mesmo no NP 1.
+2. A alteração explícita exige confirmação e não usa PA de criação ou jogo,
+   nem cria recibo de compra. Reservas, atributos, poderes, inventário,
+   dinheiro e valores gravados dos recursos permanecem preservados.
+   Informar quando o NP escolhido deixa PA/atributos/poderes acima dos
+   limites de referência e quando os máximos dos recursos mudam.
+3. Retirar de NPCs/monstros os controles de compra/devolução de NP de jogador
+   para evitar cobrança duplicada. Jogadores continuam usando a progressão
+   normal e seu botão de retrocesso com recibos.
+4. Validar tipo de ficha e faixa de NP nas regras; o acesso às fichas de
+   NPC/monstro continua sujeito às permissões existentes.
+5. Testar NPC no NP 1, NPC gerado com atributos distribuídos (retrocesso),
+   monstro, proteção contra alteração de jogador, persistência e regressões.
+   Adicionar caso de interface com NPC fictício; sem acessar dados reais.
+6. Publicar somente na branch novo-quimera; manter main, Clássico e SQL.
+
+Complemento planejado antes de editar a rotina de perícias: caso o ajuste
+de NPC deixe saldo anterior acima do novo teto, permitir compras que o
+reduzam, mas continuar bloqueando reembolsos que excedam o limite. A rotina
+de concessão já rejeita saldo excedente em vez de descartá-lo.
+
+RESULTADOS LOCAIS
+- Build de produção e prévia segura aprovados.
+- Testes de regras e regressões aprovados, incluindo NPC/monstro, NP 1/20,
+  personagem gerado, gastos com saldo excedente e proteção de jogadores.
+- Teste Playwright incluído: abrir NPC fictício no NP 1, aumentar no
+  Resumo, recarregar, reduzir em Atributos e conferir dados persistidos.
+  Sintaxe Python aprovada; Chromium local não está instalado.
+- Nenhum dado real foi consultado ou alterado.

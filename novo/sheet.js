@@ -326,16 +326,25 @@ function openNovoSheet({character,campaign,session},client) {
         ${k==='pd'&&d.hot&&d.state.pd!==0?'<p class="effect">Superaquecimento ainda ativo até confirmar descanso curto.</p>':''}
       </div>`;
   }
+  function npcLevelPanel(d){
+    if(!rules.isNpcKind(record.kind))return '';
+    const q=rules.npcLevelQuote(sheet,record.kind,d.level);
+    return `<section id="npcLevelEditor"><h2>Nível de Poder (NP)</h2>
+      <div class="row"><div class="grow"><strong>NP definido pelo mestre</strong><small class="block-label">NPC ou monstro · sem custo de PA</small></div>
+      ${counter('npcLevel',d.level,1,20,'NP')}</div>
+      ${q.warnings.map(w=>`<p class="effect">${esc(w)}</p>`).join('')}
+      <small>Alterar o NP recalcula os status máximos, sem remover atributos, poderes ou PA.</small></section>`;
+  }
   function learningSummary(d){
     const account=rules.creationAccounting(sheet);
     return `<section class="learning-summary"><h2>Aprendizado (PA)</h2>
       <div class="pa-grid"><div><small>Criação · restante</small><b>${sheet.creation.extra}</b><small>${sheet.creation.closed?'Criação encerrada':'Criação aberta'}</small><small>${account.spent} PA gastos registrados · ${account.total} total contabilizado</small></div>
-      <div><small>Jogo</small><b>${sheet.char.pa} <small>/ ${d.paLimit}</small></b><small>Para evoluir NP e habilidades</small></div></div>
+      <div><small>Jogo</small><b>${sheet.char.pa} <small>/ ${d.paLimit}</small></b><small>${rules.isNpcKind(record.kind)?'Para habilidades':'Para evoluir NP e habilidades'}</small></div></div>
       <button id="goLearning" data-tab="Atributos">Gerenciar PA e atributos</button></section>`;
   }
   function overview(d){
     const c=sheet.char;
-    return `<section><h2>Resumo dos status</h2>${Object.keys(labels).map(k=>`
+    return `${npcLevelPanel(d)}<section><h2>Resumo dos status</h2>${Object.keys(labels).map(k=>`
       <div class="resource-card"><div class="row">
         <div class="grow"><strong>${labels[k]}</strong> <small>/ ${d.max[k]} ${k.toUpperCase()}</small>
         ${d.current[k]===null?'':`<progress class="${k}" max="${d.max[k]}" value="${d.current[k]}" aria-label="${labels[k]}"></progress><small>${d.names[k]}</small>`}</div>
@@ -357,7 +366,7 @@ function openNovoSheet({character,campaign,session},client) {
       </section>`;
   }
   function attributes(d){
-    return `<section><h2>Distribuir pontos</h2>
+    return `${npcLevelPanel(d)}<section><h2>Distribuir pontos</h2>
       <p>${d.left} livres · Limite ${d.limit} · ${d.slots} espaços de vantagem</p>
       <div id="negativeBudget" class="negative-budget ${d.negativeUsed>d.negativeLimit?'negative-over':''}" role="status">
         <div class="negative-title"><strong>Pontos negativos</strong><b>${d.negativeUsed}/${d.negativeLimit}</b></div>
@@ -391,10 +400,10 @@ function openNovoSheet({character,campaign,session},client) {
           <p>Informe os PA restantes, sem somar outra vez o bônus de Humano ou os PA já gastos. As compras e reembolsos existentes são mantidos. Enquanto a criação estiver aberta, perícias, vantagens e poderes usam esta reserva automaticamente.</p></form>`}
         <div class="row"><strong>PA de jogo / ${d.paLimit}</strong>
         ${counter('pa',sheet.char.pa,0,d.paLimit,'PA')}</div>
-        <button class="primary" id="advance" ${sheet.char.pa<d.paLimit||d.level>=20?'disabled':''}>
+        ${rules.isNpcKind(record.kind)?'<p>O NP deste NPC ou monstro é ajustado diretamente no painel acima, sem gastar PA.</p>':`<button class="primary" id="advance" ${sheet.char.pa<d.paLimit||d.level>=20?'disabled':''}>
         ${d.level>=20?'Nível máximo':`Subir para NP ${d.level+1} · ${d.paLimit} PA`}</button>
         ${d.level>1?(()=>{const q=rules.rollbackQuote(sheet);return `<button id="rollbackNP" ${q.blocked?'disabled':''}>↶ Voltar para NP ${q.target} · ${q.recorded?'devolve '+q.refund+' PA':'sem reembolso automático'}</button>
-          ${q.blocked?`<p class="effect">${esc(q.blocked)}</p>`:!q.recorded?'<p>Avanço anterior sem recibo. Confira o saldo com o mestre antes de corrigi-lo manualmente.</p>':''}`;})():''}
+          ${q.blocked?`<p class="effect">${esc(q.blocked)}</p>`:!q.recorded?'<p>Avanço anterior sem recibo. Confira o saldo com o mestre antes de corrigi-lo manualmente.</p>':''}`;})():''}`}
       </section>`;
   }
   const T=NovoTests;
@@ -848,6 +857,17 @@ function openNovoSheet({character,campaign,session},client) {
       changed();return;
     }
     if(key){
+      if(key==='npcLevel'){
+        try{
+          if(![-1,1].includes(Number(delta)))throw Error('Ajuste de NP inválido.');
+          const q=rules.npcLevelQuote(sheet,record.kind,d.level+Number(delta));
+          const maxima=Object.keys(q.maxAfter).map(k=>k.toUpperCase()+' '+q.maxBefore[k]+' → '+q.maxAfter[k]).join(' · ');
+          const warning=q.warnings.length?'\n\n'+q.warnings.join('\n'):'';
+          if(!confirm(`Alterar NP ${q.before} para ${q.target}? Nenhum PA será gasto ou devolvido. Os valores salvos não serão removidos.\n${maxima}${warning}`))return;
+          rules.setNpcLevel(sheet,record.kind,q.target);changed();
+        }catch(e){alert(e.message)}
+        return;
+      }
       if(key==='pa') sheet.char.pa+=Number(delta);
       else if(key in d.a){
         try{rules.changeAttribute(sheet,key,Number(delta),V.spent(sheet,key));}catch(e){alert(e.message);return}
@@ -860,9 +880,9 @@ function openNovoSheet({character,campaign,session},client) {
       changed();
       const target=root.querySelector(`[data-key="${key}"][data-delta="${delta}"]`);
       target?.focus({preventScroll:true});
-    }else if(button.id==='advance' && confirm(`Gastar ${d.paLimit} PA e subir para NP ${d.level+1}?`)){
+    }else if(button.id==='advance' && !rules.isNpcKind(record.kind) && confirm(`Gastar ${d.paLimit} PA e subir para NP ${d.level+1}?`)){
       try{rules.advance(sheet);changed()}catch(e){alert(e.message)}
-    }else if(button.id==='rollbackNP'){
+    }else if(button.id==='rollbackNP'&&!rules.isNpcKind(record.kind)){
       try{
         const q=rules.rollbackQuote(sheet);
         if(q.blocked)throw Error(q.blocked);

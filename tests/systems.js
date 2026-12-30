@@ -835,3 +835,42 @@ console.log('OK — cliente clássico em cache não pode mesclar campos clássic
   assert.equal(rules.resolve(current,{...char,campaign_id:'current',sheet:reloaded}),'novo');
   console.log('OK — retrocesso NP, recibos persistidos, reembolso exato, limites, legado e ausência de efeitos colaterais.');
 }
+
+// NPCs/monstros: NP definido pelo mestre, não pela reserva de jogador.
+{
+  const G=require('../dist/novo/generator.js')(rules,T);
+  const npc=G.generate(create(),'Combatente',6,0);
+  npc.char.pa=18;
+  npc.resources.pv=30;
+  const original=structuredClone(npc);
+  const q=rules.npcLevelQuote(npc,'npc',5);
+  assert.equal(q.target,5);
+  assert.equal(q.maxAfter.pv,q.maxBefore.pv-2);
+  assert.ok(q.warnings.some(w=>w.includes('orçamento')));
+  assert.ok(q.warnings.some(w=>w.includes('PA de jogo')));
+  assert.deepEqual(npc,original);
+  rules.setNpcLevel(npc,'npc',5);
+  assert.deepEqual(npc,{...original,char:{...original.char,level:5}});
+  assert.equal(rules.stats(npc).level,5);
+  // O saldo excedente preservado pode ser gasto, nunca reembolsado acima do teto.
+  rules.setNpcLevel(npc,'npc',1);
+  const skill=T.catalog.find(x=>!T.level(npc,x.name));
+  T.train(npc,skill,'live');
+  assert.equal(npc.char.pa,16);
+  assert.throws(()=>T.train(npc,skill,'live',true),/teto/);
+  const snap=structuredClone(npc);
+  assert.throws(()=>rules.setNpcLevel(npc,'npc',0));
+  assert.throws(()=>rules.setNpcLevel(npc,'npc',21));
+  assert.throws(()=>rules.setNpcLevel(npc,'npc',2.5));
+  assert.throws(()=>rules.setNpcLevel(npc,'player',2),/exclusiva/);
+  assert.deepEqual(npc,snap);
+  const monster=create();
+  rules.setNpcLevel(monster,'monster',20);
+  assert.equal(monster.char.level,20);
+  rules.setNpcLevel(monster,'monster',19);
+  assert.equal(monster.char.level,19);
+  assert.equal(monster.char.pa,0);
+  assert.ok(!Object.hasOwn(monster,'npAdvances'));
+  assert.throws(()=>rules.setNpcLevel({...monster,quimeraSystem:'classic'},'npc',2));
+  console.log('OK — edição direta de NP no NPC/monstro, limites, atributos/PA preservados e ficha de jogador protegida.');
+}

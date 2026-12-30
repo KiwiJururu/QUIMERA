@@ -344,6 +344,29 @@ const QuimeraSystems = (() => {
     s.char.level=receipt.to;
     s.npAdvances=[...(s.npAdvances||[]),receipt];
   }
+  // NPCs e monstros são definidos pelo mestre, não compram NP de jogador.
+  const isNpcKind=kind=>kind==='npc'||kind==='monster';
+  function npcLevelQuote(s,kind,target){
+    if(s.quimeraSystem!=='novo'||!isNpcKind(kind))
+      throw Error('A edição direta de NP é exclusiva de NPCs e monstros.');
+    if(!Number.isSafeInteger(target)||target<1||target>20)
+      throw Error('NP deve ir de 1 a 20.');
+    const before=stats(s),after=stats({...s,char:{...s.char,level:target}});
+    const warnings=[];
+    if(after.left<0)warnings.push('Atributos excedem o orçamento de referência em '+(-after.left)+' ponto(s).');
+    const over=Object.entries(after.a).filter(([,n])=>n>after.limit).map(([k])=>k);
+    if(over.length)warnings.push('Acima do limite de atributo '+after.limit+': '+over.join(', ')+'.');
+    if(s.char.pa>after.paLimit)warnings.push('PA de jogo acima do teto de referência '+after.paLimit+'; saldo preservado.');
+    const powerLimit=2+[4,7,12,17].filter(n=>target>=n).length;
+    if((s.powers||[]).slice(powerLimit).some(p=>!p.mark?.trim()))
+      warnings.push('Existem poderes excedentes sem marca de instabilidade; revise conforme a mesa.');
+    return {target,before:before.level,maxBefore:before.max,maxAfter:after.max,warnings};
+  }
+  function setNpcLevel(s,kind,target){
+    const q=npcLevelQuote(s,kind,target);
+    s.char.level=q.target;
+    return q;
+  }
   // Prévia pura. Fichas legadas não recebem recibos retroativos.
   function rollbackQuote(s){
     const d=stats(s),target=d.level-1;
@@ -389,7 +412,7 @@ const QuimeraSystems = (() => {
     for(const r of q.resources)s.resources[r.key]=r.after;
     return q;
   }
-  return {effectDetails,reflexes,resourceDetails,creationBudget,adjustCreationPA,paymentPool,paymentOptions,creationAccounting,changeAttribute,finalize,advance,rollbackQuote,rollback,startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
+  return {effectDetails,reflexes,resourceDetails,creationBudget,adjustCreationPA,paymentPool,paymentOptions,creationAccounting,changeAttribute,finalize,advance,isNpcKind,npcLevelQuote,setNpcLevel,rollbackQuote,rollback,startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
 })();
 if (typeof module !== 'undefined') module.exports = QuimeraSystems;
 
