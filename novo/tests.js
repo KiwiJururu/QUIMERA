@@ -39,10 +39,11 @@ const NovoTests = (() => {
     const last=s.skills?.[skill.name]?.[n-1];
     if(refund)pool=last?.pool;
     if(!['creation','live'].includes(pool))throw Error('Sem compra registrada.');
+    if(pool==='creation'&&s.creation.closed)throw Error('Reabra a criação para corrigir compras e reembolsos de criação.');
     const price=refund?last.amount:cost(n);
     if(price!==cost(refund?n-1:n)||!price)throw Error('Treinamento inválido.');
     const total=balance(s,pool)+(refund?price:-price);
-    if(total<0)throw Error('PA insuficiente nessa reserva.');
+    if(!Number.isSafeInteger(total)||total<0)throw Error('PA insuficiente ou saldo inválido nessa reserva.');
     if(pool==='live'&&total>6+2*s.char.level)throw Error('Use PA antes de receber o reembolso para não ultrapassar o teto.');
     if(!s.skills)s.skills={};
     if(!s.skills[skill.name])s.skills[skill.name]=[];
@@ -159,3 +160,4 @@ const NovoTests = (() => {
   return {diceSpec,formula,physicalFields,resolve,teamwork,opposed,pressureText,catalog,level,cost,balance,train,dice,plan,roll};
 })();
 if(typeof module!=='undefined')module.exports=NovoTests;
+

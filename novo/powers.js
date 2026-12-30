@@ -69,8 +69,9 @@ function powerRules(rules,tests,C){
   }
   function pay(s,pool,due){
     if(!['creation','live'].includes(pool))throw Error('Escolha a reserva.');
+    if(pool==='creation'&&s.creation.closed)throw Error('Reabra a criação para corrigir compras de criação.');
     const obj=pool==='creation'?s.creation:s.char,key=pool==='creation'?'extra':'pa';
-    if(!Number.isSafeInteger(due)||due<0||!(obj[key]>=due))throw Error('PA insuficiente na reserva escolhida.');
+    if(!Number.isSafeInteger(due)||due<0||!Number.isSafeInteger(obj[key])||!(obj[key]>=due))throw Error('PA insuficiente na reserva escolhida.');
     obj[key]-=due;
   }
   function learn(s,p,index=-1){
@@ -215,3 +216,4 @@ function powerRules(rules,tests,C){
   return {use,sustain,clear,fire,breakFocus,bases,scales,discounts,extras,extraDetails,setExtras,list,limit,spiritual,potential,quote,learn,reverse,spend,chi,charge,spiral};
 }
 if(typeof module!=='undefined')module.exports=powerRules;
+

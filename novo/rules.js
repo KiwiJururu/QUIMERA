@@ -111,6 +111,20 @@ const QuimeraSystems = (() => {
     if(!Number.isSafeInteger(value)||value<0)throw Error('Informe um saldo inteiro e não negativo.');
     s.creation.extra=value;
   }
+  // A fase, e não a quantidade disponível, determina a reserva da ficha.
+  const paymentPool=s=>s.creation.closed?'live':'creation';
+  const paymentOptions=s=>paymentPool(s)==='creation'
+    ?[['creation','Criação · '+s.creation.extra+' PA']]
+    :[['live','Jogo · '+s.char.pa+' PA']];
+  function creationAccounting(s){
+    const receipts=[
+      ...Object.values(s.skills||{}).filter(Array.isArray).flat().map(x=>({pool:x?.pool,paid:x?.amount})),
+      ...(s.advantages||[]).map(x=>({pool:x?.pool,paid:x?.cost})),
+      ...(s.powers||[]).flatMap(x=>Array.isArray(x.history)?x.history:[])
+    ];
+    const spent=receipts.reduce((n,x)=>n+(x?.pool==='creation'&&Number.isSafeInteger(x.paid)&&x.paid>=0?x.paid:0),0);
+    return {remaining:s.creation.extra,spent,total:s.creation.extra+spent};
+  }
   function create(name, player, origin, size, alien, vigor, trait, creationPA=0) {
     if (!Object.hasOwn(origins,origin) || !Object.hasOwn(sizes,size)) throw Error('Escolha origem e porte.');
     const body = origin === 'Espírito' ? 'EXI' : 'CON';
@@ -325,6 +339,7 @@ const QuimeraSystems = (() => {
     s.char.pa-=d.paLimit;
     s.char.level++;
   }
-  return {effectDetails,reflexes,resourceDetails,creationBudget,adjustCreationPA,changeAttribute,finalize,advance,startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
+  return {effectDetails,reflexes,resourceDetails,creationBudget,adjustCreationPA,paymentPool,paymentOptions,creationAccounting,changeAttribute,finalize,advance,startingMoney,gunInfo,stage,damage,adjust,resistances,version,resolve,create,stats,origins,sizes,attributes,mastery};
 })();
 if (typeof module !== 'undefined') module.exports = QuimeraSystems;
+

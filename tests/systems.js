@@ -688,3 +688,70 @@ console.log('OK — cliente clássico em cache não pode mesclar campos clássic
   assert.throws(()=>P.quote(user,{...edit,simple:0},0));
   console.log('OK — resultados físicos e digitais equivalentes, ataque sem rolagem, extras selecionáveis e crédito legado preservado.');
 }
+
+
+// Regressão: reserva automática acompanha a fase, mesmo ao abrir com zero PA.
+{
+  const s=rules.create('Criação','','Espírito','Médio',false,null,'',0);
+  s.char.pa=8;
+  assert.equal(rules.paymentPool(s),'creation');
+  assert.deepEqual(rules.paymentOptions(s),[['creation','Criação · 0 PA']]);
+  const skill=T.catalog[0],empty=structuredClone(s);
+  assert.throws(()=>T.train(s,skill,rules.paymentPool(s)));
+  assert.deepEqual(s,empty);
+  rules.adjustCreationPA(s,30);
+  for(const [i,cost] of [2,3,5,7,9].entries()){
+    const before=s.creation.extra;
+    T.train(s,skill,rules.paymentPool(s));
+    assert.equal(s.creation.extra,before-cost);
+    assert.equal(T.level(s,skill.name),i+1);
+    assert.equal(s.char.pa,8);
+  }
+  assert.deepEqual(rules.creationAccounting(s),{remaining:4,spent:26,total:30});
+  for(let i=0;i<5;i++)T.train(s,skill,'live',true);
+  assert.equal(s.creation.extra,30);
+  assert.equal(s.char.pa,8);
+
+  // Vantagem grátis e a seguinte por 4 PA; recibo de criação.
+  s.attrs.FOR=8;
+  const group=perks.entries.filter(x=>x.key==='FOR');
+  assert.ok(group.length>=2);
+  perks.purchase(s,group[0].id,'FOR',rules.paymentPool(s));
+  perks.purchase(s,group[1].id,'FOR',rules.paymentPool(s));
+  assert.equal(s.creation.extra,26);
+  perks.undo(s,group[1].id);
+  assert.equal(s.creation.extra,30);
+
+  // Poder de base gratuita, extra, evolução e reversão descontam apenas a reserva.
+  const p={...ability,name:'Teste PA',tier:'Forte',simple:1,pool:rules.paymentPool(s)};
+  P.learn(s,p);
+  assert.equal(s.creation.extra,29);
+  P.learn(s,{...p,tier:'Extremo'},0);
+  assert.equal(s.creation.extra,27);
+  P.reverse(s,0,rules.paymentPool(s));
+  assert.equal(s.creation.extra,21);
+  assert.deepEqual(rules.creationAccounting(s),{remaining:21,spent:9,total:30});
+  T.train(s,skill,rules.paymentPool(s));
+  s.creation.closed=true;
+  assert.equal(rules.paymentPool(s),'live');
+  assert.deepEqual(rules.paymentOptions(s),[['live','Jogo · 8 PA']]);
+  const frozen=structuredClone(s);
+  assert.throws(()=>T.train(s,skill,'creation'));
+  assert.throws(()=>T.train(s,skill,'live',true),/Reabra/);
+  assert.throws(()=>perks.undo(s,group[0].id),/Reabra/);
+  assert.throws(()=>P.learn(s,{...p,name:'Novo',pool:'creation'}),/Reabra/);
+  assert.deepEqual(s,frozen);
+  const other=T.catalog[1];
+  T.train(s,other,rules.paymentPool(s));
+  assert.equal(s.char.pa,6);
+  assert.equal(s.creation.extra,19);
+  T.train(s,other,'creation',true);
+  assert.equal(s.char.pa,8);
+  s.creation.closed=false;
+  T.train(s,skill,'live',true);
+  assert.equal(s.creation.extra,21);
+  const beforeRead=structuredClone(s);
+  rules.creationAccounting(s);rules.paymentOptions(s);
+  assert.deepEqual(s,beforeRead);
+  console.log('OK — PA de criação automático por fase, custos, recibos, reembolsos, progressão e leitura sem alterações.');
+}

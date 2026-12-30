@@ -126,14 +126,18 @@ with sync_playwright() as pw:
     assert new_sheet()["creation"]["extra"]==15
     assert new_sheet()["char"]["pa"]==0
     player.get_by_role("button",name="Gerenciar PA e atributos").click()
+    player.locator("#creationRemaining").fill("0")
+    player.get_by_role("button",name="Salvar saldo").click()
+    expect(player.locator("#sync")).to_have_text("Salvo ✓")
+    player.reload()
+    expect(player.locator(".learning-summary")).to_contain_text("0")
+    player.get_by_role("button",name="Atributos",exact=True).click()
     player.locator("#creationRemaining").fill("12")
     player.get_by_role("button",name="Salvar saldo").click()
     expect(player.locator("#sync")).to_have_text("Salvo ✓")
     assert new_sheet()["creation"]["extra"]==12
     assert new_sheet()["char"]["pa"]==0
-    player.reload()
-    expect(player.locator(".learning-summary")).to_contain_text("12")
-    player.get_by_role("button",name="Atributos",exact=True).click()
+    # Crucial: no reload. Opening at zero used to leave the game pool selected.
     expect(player.locator("#creationRemaining")).to_have_value("12")
     player.get_by_role("button",name="Testes",exact=True).click()
     expect(player.locator("#pool")).to_have_value("creation")
@@ -316,3 +320,4 @@ with sync_playwright() as pw:
     assert not blocked, blocked
     print("PASS: two tabs, role isolation, draft, conflict, widths 320–1280 and classic route")
     browser.close()
+

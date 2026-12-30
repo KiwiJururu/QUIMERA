@@ -1,0 +1,34 @@
+PLANO ANTES DA EDIÇÃO — 30/12/2026
+Base: a36a457274be5e8313ac0bac44d311575eab045b (novo-quimera).
+Problema: os seletores de perícias/vantagens escolhem PA de jogo quando a
+ficha abre com saldo de criação zero e mantêm essa seleção após o ajuste.
+Rascunhos de poderes e reversão também podem usar a reserva errada.
+
+Alterações planejadas:
+1. Selecionar automaticamente a reserva de criação enquanto aberta, inclusive
+   com zero PA; após encerrar, escolher somente a reserva de jogo.
+   Bloquear débito/reembolso de criação enquanto fechada; reabrir explicitamente
+   para corrigir. Não transferir automaticamente entre reservas.
+2. Aplicar a escolha às perícias, vantagens, novos poderes, evolução e reversão.
+   Mostrar saldo, custo e reserva na confirmação e impedir gastos insuficientes.
+   Manter compras gratuitas previstas (primeira vantagem do grupo, primeiro
+   poder elegível), e pontos de atributos/NP como regras separadas.
+3. Exibir saldo de criação e gastos registrados, sem inventar orçamento histórico.
+   Conservar editor explícito de saldo; +5 Humano somente na criação original.
+   Reembolsar conforme recibo original, não conforme a reserva selecionada.
+4. Manter API de pagamento explícito para gerador de NPC (usa as duas reservas
+   conforme regra atual); nenhuma mudança no Clássico, dados salvos ou SQL.
+5. Testar orçamento zero seguido de ajuste, custos 2/3/5/7/9, vantagens 0/4,
+   poder e reversão, saldo insuficiente, fechamento/reabertura, recibos
+   originais e ausência de alterações em fichas apenas consultadas.
+6. Publicar apenas na branch novo-quimera com verificação do SHA de base.
+   Não executar migrações reais nem editar fichas no Supabase.
+
+RESULTADOS LOCAIS
+- npm run build: aprovado (Clássico, Novo, testes de PA e demais regressões).
+- QUIMERA_DEMO=1 npm run build: aprovado.
+- Caso no navegador: teste atualizado para abrir a ficha com saldo zero,
+  adicionar 12 PA sem recarregar, comprar por 2 e reembolsar.
+  Não foi possível executar o Chromium neste ambiente (binário ausente).
+  O workflow existente executa esse teste em ambiente isolado.
+- Nenhuma ficha, migração real, credencial ou banco foi alterado.

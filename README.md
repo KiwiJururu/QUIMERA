@@ -109,3 +109,16 @@ No Resumo, cada efeito do Estado atual abre a descrição, duração/fonte quand
 
 ### Dados físicos e extras de poderes (Novo Quimera)
 Dados físicos são o padrão; a preferência local por rolagens digitais não altera fichas. A aba Testes mantém fórmulas, permite informar os dados físicos opcionalmente e registrar ações/gastos de ataques sem rolagem. Poderes e modificações corporais têm opções de extras simples (+1 PA) e complexos (+2 PA), inclusive efeitos personalizados e contadores não detalhados de poderes legados. O campo interno `tactical` mantém compatibilidade com os poderes salvos.
+
+
+### Correção do PA de criação
+
+- Perícias, vantagens, poderes, evoluções de poderes e reversão passam a usar
+  automaticamente a reserva da fase atual: criação aberta usa PA de criação,
+  inclusive quando o saldo é zero; encerrada usa PA de jogo.
+- Gastos insuficientes são bloqueados, sem transferir pontos entre reservas.
+  Perícias e vantagens devolvem PA à reserva registrada na compra; para
+  corrigir compras de criação, reabra a criação explicitamente.
+- O saldo restante continua editável na criação; o Resumo informa os custos
+  registrados nos recibos, sem recalcular saldos de fichas antigas.
+- Não altera a criação do Clássico, SQL nem fichas existentes automaticamente.

@@ -327,8 +327,9 @@ function openNovoSheet({character,campaign,session},client) {
       </div>`;
   }
   function learningSummary(d){
+    const account=rules.creationAccounting(sheet);
     return `<section class="learning-summary"><h2>Aprendizado (PA)</h2>
-      <div class="pa-grid"><div><small>Criação · restante</small><b>${sheet.creation.extra}</b><small>${sheet.creation.closed?'Criação encerrada':'Criação aberta'}</small></div>
+      <div class="pa-grid"><div><small>Criação · restante</small><b>${sheet.creation.extra}</b><small>${sheet.creation.closed?'Criação encerrada':'Criação aberta'}</small><small>${account.spent} PA gastos registrados · ${account.total} total contabilizado</small></div>
       <div><small>Jogo</small><b>${sheet.char.pa} <small>/ ${d.paLimit}</small></b><small>Para evoluir NP e habilidades</small></div></div>
       <button id="goLearning" data-tab="Atributos">Gerenciar PA e atributos</button></section>`;
   }
@@ -383,11 +384,11 @@ function openNovoSheet({character,campaign,session},client) {
         ${digital?`<div class="dice">${Object.keys(d.a).map(k=>`<button data-roll="${k}">${k}</button>`).join('')}</div>`:`<p>${Object.entries(d.a).map(([k,n])=>k+' '+(n>=0?'+':'')+n).join(' · ')}</p>${sheet.pressure?`<p>Dado de Pressão d${[0,4,6,8][Math.min(3,sheet.pressure)]} · descarte resultados menores.</p>`:''}`}
         <output>${esc(lastRoll)}</output></section>
       <section id="learning"><h2>Aprendizado (PA)</h2>
-        <div class="row"><div class="grow"><strong>PA de criação</strong><small class="block-label">Saldo restante · ${sheet.creation.closed?'criação encerrada':'criação aberta'}</small></div><b class="pa-value">${sheet.creation.extra}</b></div>
+        <div class="row"><div class="grow"><strong>PA de criação</strong><small class="block-label">Saldo restante · ${sheet.creation.closed?'criação encerrada':'criação aberta'} · ${rules.creationAccounting(sheet).spent} PA gastos registrados</small></div><b class="pa-value">${sheet.creation.extra}</b></div>
         ${sheet.creation.closed?'<p>Reabra a criação acima apenas se precisar corrigir o saldo.</p>':`<form id="creationBalance">
           <label for="creationRemaining">Corrigir saldo de criação conforme a mesa</label>
           <div class="pa-edit"><input id="creationRemaining" type="number" min="0" step="1" inputmode="numeric" required value="${sheet.creation.extra}"><button type="submit">Salvar saldo</button></div>
-          <p>Informe os PA restantes, sem somar outra vez o bônus de Humano ou os PA já gastos. As compras e reembolsos existentes são mantidos.</p></form>`}
+          <p>Informe os PA restantes, sem somar outra vez o bônus de Humano ou os PA já gastos. As compras e reembolsos existentes são mantidos. Enquanto a criação estiver aberta, perícias, vantagens e poderes usam esta reserva automaticamente.</p></form>`}
         <div class="row"><strong>PA de jogo / ${d.paLimit}</strong>
         ${counter('pa',sheet.char.pa,0,d.paLimit,'PA')}</div>
         <button class="primary" id="advance" ${sheet.char.pa<d.paLimit||d.level>=20?'disabled':''}>
@@ -424,7 +425,8 @@ function openNovoSheet({character,campaign,session},client) {
     weapon=item;range='normal';support=false;moving=false;
   }
   const config={selected:[],attr:'DES',shift:0,edge:0};
-  let pool=!sheet.creation.closed&&sheet.creation.extra>0?'creation':'live', search='', owned=false, cd='', result='';
+  let search='', owned=false, cd='', result='';
+  const activePool=()=>rules.paymentPool(sheet);
   const normalized=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const options=(pairs,value)=>pairs.map(([k,v])=>`<option value="${k}" ${k===value?'selected':''}>${v}</option>`).join('');
   const steps=Array.from({length:11},(_,i)=>[i-5,i===5?'Sem ajuste':i<5?`${5-i} Regresso(s)`:`+${i-5} Progresso(s)`]);
@@ -484,7 +486,7 @@ function openNovoSheet({character,campaign,session},client) {
       <p>Escolha até duas perícias treinadas abaixo. Resultados de testes não são salvos na ficha.</p>
     </section>
     <section><h2>Perícias</h2>
-      <label>Pagamento<select id="pool">${options([['live','Jogo · '+sheet.char.pa+' PA'],['creation','Criação · '+sheet.creation.extra+' PA']],pool)}</select></label>
+      <label>Pagamento automático pela fase<select id="pool" disabled>${options(rules.paymentOptions(sheet),activePool())}</select></label>
       <input type="search" id="search" aria-label="Buscar perícias" placeholder="Buscar nome ou aplicação" value="${esc(search)}">
       <label><input type="checkbox" id="owned" ${owned?'checked':''}> Apenas treinadas</label>
       <p id="feedback" role="status"></p><div id="catalog"></div></section>`;
@@ -497,7 +499,7 @@ function openNovoSheet({character,campaign,session},client) {
         <small>${skill.family} · ${skill.primary}${skill.secondary?' / '+skill.secondary:''}</small>
         <p>${skill.hint}</p><div class="dice">
         ${n?`<button data-pick="${i}" aria-pressed="${picked}">${picked?'Retirar':'Usar'}</button>`:''}
-        ${cost?`<button data-buy="${i}" ${cost>T.balance(sheet,pool)?'disabled':''}>d${T.dice(n+1)[0]} · ${cost} PA</button>`:''}
+        ${cost?`<button data-buy="${i}" ${cost>T.balance(sheet,activePool())?'disabled':''}>d${T.dice(n+1)[0]} · ${cost} PA</button>`:''}
         ${n?`<button data-refund="${i}">Reembolsar</button>`:''}</div></div>`;
     }).join('')||'<p>Nenhuma perícia encontrada. Confira os filtros.</p>';
   }
@@ -505,7 +507,6 @@ function openNovoSheet({character,campaign,session},client) {
     drawCatalog();
     $('#search').oninput=e=>{search=e.target.value;drawCatalog()};
     $('#owned').onchange=e=>{owned=e.target.checked;drawCatalog()};
-    $('#pool').onchange=e=>{pool=e.target.value;drawCatalog()};
     $('#cd').oninput=e=>{cd=e.target.value;lastTest=null;$('#result').textContent=result='';root.querySelectorAll('[data-partial]').forEach(b=>b.remove())};
     function refresh(){lastTest=null;result='';render()}
     $('#attackMode').onchange=e=>{config.attack=e.target.value;selectWeapon();refresh()};
@@ -597,15 +598,15 @@ function openNovoSheet({character,campaign,session},client) {
         $('nav').scrollIntoView();
       }else if(!conflict && (buy!=null||refund!=null)){
         const skill=T.catalog[buy??refund],n=T.level(sheet,skill.name);
-        const msg=buy!=null?`Gastar ${T.cost(n)} PA de ${pool==='live'?'jogo':'criação'}?`:'Devolver a última compra à reserva original?';
+        const msg=buy!=null?`Gastar ${T.cost(n)} PA de ${activePool()==='live'?'jogo':'criação'}?`:'Devolver a última compra à reserva original?';
         if(!confirm(skill.name+' · '+msg))return;
-        try{T.train(sheet,skill,pool,refund!=null);result='';changed()}
+        try{T.train(sheet,skill,activePool(),refund!=null);result='';changed()}
         catch(err){alert(err.message)}
       }
     };
   }
   const V=advantageRules(NovoCatalog,rules);
-  let tree='ALL', filter='', onlyMine=false, fund=!sheet.creation.closed&&sheet.creation.extra>0?'creation':'live', luckSource='';
+  let tree='ALL', filter='', onlyMine=false, luckSource='';
   const openPerkAttrs=new Set(),openPerkGroups=new Set();
   function perks(d){
     const keys=Object.keys(d.a);
@@ -622,7 +623,7 @@ function openNovoSheet({character,campaign,session},client) {
     <section><h2>Vantagens</h2>
       <p>A primeira de cada grupo usa um espaço. Cada outra no mesmo grupo também custa 4 PA. Sorte aceita qualquer espaço livre.</p>
       <label>Filtrar atributo<select id="tree">${options([['ALL','Todos'],...keys.map(k=>[k,rules.attributes[k][0]]),['SORTE','Sorte']],tree)}</select></label>
-      <div class="pair"><label>Reserva<select id="fund">${options([['live','Jogo · '+sheet.char.pa+' PA'],['creation','Criação · '+sheet.creation.extra+' PA']],fund)}</select></label>
+      <div class="pair"><label>Reserva automática pela fase<select id="fund" disabled>${options(rules.paymentOptions(sheet),activePool())}</select></label>
       <label>Espaço de Sorte<select id="source">${options(available.length?available.map(k=>[k,k+' · '+V.free(sheet,k)]):[['','Sem espaço']],luckSource)}</select></label></div>
       ${hasNumber?`<label>Número da Sorte<select id="lucky">${options([['','Não guardado'],...Array.from({length:18},(_,i)=>[i+2,i+2])],sheet.luckyNumber??'')}</select></label>`:''}
       <input type="search" id="perkSearch" aria-label="Buscar vantagens" placeholder="Nome, grupo, tipo ou efeito" value="${esc(filter)}">
@@ -657,7 +658,7 @@ function openNovoSheet({character,campaign,session},client) {
           count++;matches++;
           const source=g.key==='SORTE'?luckSource:g.key;
           const cost=V.price(sheet,item);
-          const blocked=!source||V.free(sheet,source)<1?'Sem espaço':T.balance(sheet,fund)<cost?'PA insuficiente':'';
+          const blocked=!source||V.free(sheet,source)<1?'Sem espaço':T.balance(sheet,activePool())<cost?'PA insuficiente':'';
           return `<div class="skill perk-card"><strong>${esc(item.name)}</strong> <small>${esc(item.type||'Tipo não informado')}</small>
             <p>${esc(item.text)}</p>
             ${receipt&&/vez por cena/i.test(item.text)?`<button data-scene-use="${i}" aria-pressed="${!!receipt.used}">${receipt.used?'Usada nesta cena':'Marcar uso'}</button>`:''}
@@ -686,7 +687,6 @@ function openNovoSheet({character,campaign,session},client) {
     $('#mine').onchange=e=>{onlyMine=e.target.checked;drawPerks()};
     $('#tree').onchange=e=>{tree=e.target.value;drawPerks()};
     $('#source').onchange=e=>{luckSource=e.target.value;drawPerks()};
-    $('#fund').onchange=e=>{fund=e.target.value;drawPerks()};
     if($('#lucky'))$('#lucky').onchange=e=>{
       if(conflict)return;
       sheet.luckyNumber=Number(e.target.value)||null;changed(false);
@@ -710,10 +710,10 @@ function openNovoSheet({character,campaign,session},client) {
       }
       const item=V.entries[perk??undo],source=item.key==='SORTE'?luckSource:item.key;
       if(!confirm(undo!=null?`Desfazer ${item.name} e devolver a compra à origem?`:
-        `Adquirir ${item.name} com 1 espaço de ${source} e ${V.price(sheet,item)} PA?`))return;
+        `Adquirir ${item.name} com 1 espaço de ${source} e ${V.price(sheet,item)} PA de ${activePool()==='creation'?'criação':'jogo'}?`))return;
       try{
         if(undo!=null)V.undo(sheet,item.id);
-        else V.purchase(sheet,item.id,source,fund);
+        else V.purchase(sheet,item.id,source,activePool());
       }catch(err){alert(err.message);return}
       changed();
       const group=Array.from(root.querySelectorAll('[data-group]')).find(el=>el.dataset.group===item.group);
@@ -825,7 +825,7 @@ function openNovoSheet({character,campaign,session},client) {
     }
     if(conflict) return;
     if(button.id==='finishCreation'){
-      if(confirm('Encerrar a criação? A redução de atributos e o benefício do primeiro poder gratuito ficam indisponíveis. PA de criação restantes são preservados.')){
+      if(confirm('Encerrar a criação? A redução de atributos e o benefício do primeiro poder gratuito ficam indisponíveis. PA de criação restantes são preservados, mas ficam indisponíveis até reabrir a criação para correção.')){
         try{rules.finalize(sheet);changed()}catch(e){alert(e.message)}
       }return;
     }
@@ -871,3 +871,4 @@ function openNovoSheet({character,campaign,session},client) {
       if(live)refresh();
     });
 }
+

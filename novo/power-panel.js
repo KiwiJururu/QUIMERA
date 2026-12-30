@@ -1,7 +1,8 @@
 function powerPanel({C,root,esc,options,rules,tests,get,changed,locked,digital=()=>false}){
   const P=powerRules(rules,tests,C),$=selector=>root.querySelector(selector);
   let notice='';
-  const pools=s=>[['live','Jogo · '+s.char.pa+' PA'],['creation','Criação · '+s.creation.extra+' PA']];
+  const pools=rules.paymentOptions;
+  const poolLabel=s=>rules.paymentPool(s)==='creation'?'criação':'jogo';
   const choices=(obj,suffix)=>Object.entries(obj).map(([name,n])=>[name,name+' · '+n+suffix]);
   const field=(name,label,value)=>`<label>${label}<input name="${name}" type="number" min="0" max="9999" step="1" value="${esc(value)}"></label>`;
   const area=(name,label,value)=>`<label>${label}<textarea rows="2" name="${name}">${esc(value)}</textarea></label>`;
@@ -31,7 +32,7 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked,digital=(
         <div class="pair">${field('actions','Ações por uso',p.actions)}${field('pd','Custo por uso',p.pd)}</div>
         <label>Recurso de ativação<select name="resource">${options([['pd','Desgaste (PD)'],['pv','Vida (PV)']],p.resource)}</select></label>
         ${first?`<label id="gift"><input type="checkbox" name="free" ${p.free?'checked':''}> Primeiro poder na criação · base gratuita até Forte</label>`:''}
-        <label>Reserva<select name="pool">${options(pools(s),p.pool)}</select></label>
+        <label>Reserva automática pela fase<select name="pool" disabled>${options(pools(s),rules.paymentPool(s))}</select></label>
         <div id="math" aria-live="polite"></div>
         <label id="rounding">Arredondamento combinado<select name="round">${options([['','Decidir com o mestre'],['down','Para baixo'],['up','Para cima']],p.round)}</select></label>
         <button class="primary" id="learn">Confirmar</button>
@@ -44,7 +45,9 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked,digital=(
     if($('#gift'))$('#gift').hidden=!q.eligible;
     $('#rounding').hidden=Number.isInteger(q.raw);
     $('#math').textContent=`Base ${q.base} + ${q.extra} − ${q.discount}. Mínimo ${q.base/2}. ${q.subtotal} × ${q.scale} = ${q.raw} PA.${q.credit?' Crédito de '+q.credit+' PA.':''}`;
-    $('#learn').disabled=q.total==null;
+    const balance=tests.balance(s,rules.paymentPool(s));
+    $('#learn').disabled=q.total==null||q.due>balance;
+    if(q.total!=null)$('#math').textContent+=' · '+balance+' PA de '+poolLabel(s)+' disponíveis. '+(q.due>balance?'PA insuficiente.':'Restarão '+(balance-q.due)+' PA.');
     $('#learn').textContent=q.total==null?'Defina o arredondamento':`${index<0?'Aprender':'Evoluir'} · ${q.due} PA`;
   }
   function chiPanel(s,d){
@@ -90,8 +93,8 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked,digital=(
         ${!s.powerDraft?`<button data-op="edit" data-i="${i}">Editar ou evoluir</button>`:''}</div>
         ${P.spiritual(s)?`<details><summary>Reversão de Espiral ${p.reversed?'· dominada':''}</summary>
           <p>${esc(p.inverse||'Combine as propriedades invertidas com o mestre.')}</p>
-          ${!p.reversed?`<select aria-label="Pagamento da reversão" id="reverse${i}">${options(pools(s),'live')}</select>
-          <button data-op="reverse" data-i="${i}">Dominar · 6 PA</button>`:''}</details>`:''}
+          ${!p.reversed?`<select aria-label="Pagamento da reversão" disabled id="reverse${i}">${options(pools(s),rules.paymentPool(s))}</select>
+          <button data-op="reverse" data-i="${i}" ${tests.balance(s,rules.paymentPool(s))<6?'disabled':''}>Dominar · 6 PA</button>`:''}</details>`:''}
         <details><summary>Histórico de PA</summary>${p.history.map(h=>`<p>${h.reversal?'Reversão':'Habilidade'} · ${h.paid} PA de ${h.pool==='live'?'jogo':'criação'}</p>`).join('')}</details>
       </section>`).join('')}
       ${P.spiritual(s)?chiPanel(s,d):''}
@@ -131,7 +134,7 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked,digital=(
         const draft={...p};
         try{
           P.setExtras(draft,Object.fromEntries(Object.keys(P.extras).map(k=>[k,Number(f.get('extra-'+k))])),Number(f.get('other-simple')),Number(f.get('other-tactical')));
-          for(const key of ['name','nature','description','tier','scale','pact','mark','inverse','pool','resource','round','extraNotes'])
+          for(const key of ['name','nature','description','tier','scale','pact','mark','inverse','resource','round','extraNotes'])
             draft[key]=f.get(key)??'';
           for(const key of ['pd','actions'])draft[key]=Number(f.get(key));
           draft.mods=f.getAll('mods');
@@ -149,8 +152,8 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked,digital=(
         const {p,index}=s.powerDraft;
         try{
           const q=P.quote(s,p,index);
-          if(!confirm(`Confirmar ${p.name} por ${q.due} PA?${q.eligible&&p.free?' O benefício inicial será consumido.':''}`))return;
-          P.learn(s,p,index);
+          if(!confirm(`Confirmar ${p.name} por ${q.due} PA de ${poolLabel(s)}?${q.eligible&&p.free?' O benefício inicial será consumido.':''}`))return;
+          P.learn(s,{...p,pool:rules.paymentPool(s)},index);
           finish(`${p.name} · ${q.due} PA gastos.`);
         }catch(err){alert(err.message)}
       };
@@ -204,15 +207,15 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked,digital=(
           if(s.powerDraft)return;
           s.powerDraft={index:item?index:-1,p:item?structuredClone(item):{
             name:'',nature:'',description:'',simple:0,tactical:0,tier:'Padrão',scale:'Pessoal',
-            mods:[],actions:1,pd:1,resource:'pd',round:'',pool:!s.creation.closed&&s.creation.extra>0?'creation':'live',mark:'',free:false
+            mods:[],actions:1,pd:1,resource:'pd',round:'',pool:rules.paymentPool(s),mark:'',free:false
           }};
           feedback('');changed();$('#workshop').scrollIntoView({block:'start'});return;
         }
         if(op==='cancel'&&confirm('Descartar este rascunho sem alterar habilidades ou PA?')){
           delete s.powerDraft;finish('Rascunho descartado.');
         }
-        if(op==='reverse'&&confirm('Dominar a reversão por 6 PA?')){
-          P.reverse(s,index,$('#reverse'+i).value);
+        if(op==='reverse'&&confirm('Dominar a reversão por 6 PA de '+poolLabel(s)+'?')){
+          P.reverse(s,index,rules.paymentPool(s));
           finish('Reversão dominada · '+item.name);
         }
         if(op==='use'){
@@ -259,3 +262,4 @@ function powerPanel({C,root,esc,options,rules,tests,get,changed,locked,digital=(
   }
   return {html,bind};
 }
+
